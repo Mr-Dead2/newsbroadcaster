@@ -105,6 +105,8 @@ Requires **Oxide (uMod)**. Other plugins are only needed for the features that u
 ### Config options added since the earlier builds
 `UnreadReminderOnConnect`, `RequireViewPermission`, `StripLinksFromBody`, `PopupImageFrame` (`Tall` / `Wide`), `ArchiveThumbnails`, `RoundedCorners`, `Notification.Position` (now six positions), `Notification.OffsetX` / `OffsetY`, `Discord.AvatarUrl`, `Discord.PostGroupOnlyPosts`, `Discord.PostPollResults`, `Polls.AllowVoteChange`, `Polls.ShowResultsBeforeVoting`, `Polls.AnnounceResults`. All are added to your config with their defaults on first load.
 
+The theme colours `HeaderBg` and `ButtonSecondary` are gone. They coloured the header and footer bars and the secondary buttons of the earlier builds; the new design has thin dividers and soft buttons there, so they no longer did anything. A theme that still has them loads as before, and they are left out of the file when the config is saved.
+
 ---
 
 ## Requirements
@@ -375,7 +377,18 @@ Each bundle can combine **Items** (any shortname, optional `SkinId`), **Points**
 
 ### Theme colours
 
-Each theme has these `"R G B A"` (0–1) fields: `PanelBg`, `HeaderBg`, `ContentBg`, `ButtonPrimary`, `ButtonSecondary`, `TextTitle`, `TextNormal`, `TextMuted`. Add your own themes to the `Themes` list; the picker pages through them 8 at a time.
+Each theme has six `"R G B A"` (0–1) colours, shown in this order as the swatches in the theme picker:
+
+| Field | Colours |
+|---|---|
+| `PanelBg` | the popup, the archive and the `/news settings` panel |
+| `ContentBg` | the post cards in the archive |
+| `ButtonPrimary` | the accent: main buttons, selected tabs, chips and toggles, poll bars, highlights |
+| `TextTitle` | titles and headings |
+| `TextNormal` | body text and button labels |
+| `TextMuted` | dates, counts, hints and other secondary text |
+
+News Management, the editor, the theme picker and the confirmation dialogs keep their own dark surface on every theme; the accent and text colours apply there too. Add your own themes to the `Themes` list; the picker pages through them 8 at a time.
 
 ---
 

@@ -105,8 +105,8 @@ static class Tests
               ""General"": { ""AutoCloseSeconds"": 20, ""ServerName"": ""MY SERVER"", ""AnnouncementsPerPage"": 4 },
               ""Rewards"": { ""EnableReadReward"": true, ""ReadRewards"": { ""Items"": [ { ""Shortname"": ""wood"", ""Amount"": 100, ""SkinId"": 0 } ], ""Points"": 0, ""Currency"": 0.0 } },
               ""SelectedTheme"": ""Ocean"",
-              ""Themes"": { ""Default"": { ""PanelBg"": ""0.1 0.1 0.1 1"", ""HeaderBg"": ""0 0 0 1"", ""ContentBg"": ""0 0 0 1"", ""ButtonPrimary"": ""1 0 0 1"", ""ButtonSecondary"": ""0 0 0 1"", ""TextTitle"": ""1 1 1 1"", ""TextNormal"": ""1 1 1 1"", ""TextMuted"": ""1 1 1 1"" },
-                            ""Ocean"": { ""PanelBg"": ""0.05 0.09 0.12 0.97"", ""HeaderBg"": ""0.02 0.05 0.07 0.55"", ""ContentBg"": ""0.08 0.13 0.17 0.55"", ""ButtonPrimary"": ""0.20 0.78 0.95 0.95"", ""ButtonSecondary"": ""0.10 0.20 0.26 0.85"", ""TextTitle"": ""0.95 0.98 1.00 1.0"", ""TextNormal"": ""0.82 0.90 0.94 1.0"", ""TextMuted"": ""0.48 0.62 0.72 1.0"" } }
+              ""Themes"": { ""Default"": { ""PanelBg"": ""0.1 0.1 0.1 1"", ""ContentBg"": ""0 0 0 1"", ""ButtonPrimary"": ""1 0 0 1"", ""TextTitle"": ""1 1 1 1"", ""TextNormal"": ""1 1 1 1"", ""TextMuted"": ""1 1 1 1"" },
+                            ""Ocean"": { ""PanelBg"": ""0.05 0.09 0.12 0.97"", ""ContentBg"": ""0.08 0.13 0.17 0.55"", ""ButtonPrimary"": ""0.20 0.78 0.95 0.95"", ""TextTitle"": ""0.95 0.98 1.00 1.0"", ""TextNormal"": ""0.82 0.90 0.94 1.0"", ""TextMuted"": ""0.48 0.62 0.72 1.0"" } }
             }";
         });
         cfg = JObject.Parse(Sim.ConfigFiles["config:NewsBroadcaster"]);
@@ -114,6 +114,14 @@ static class Tests
         Check((string)cfg["General"]["ServerName"] == "MY SERVER" && (int)cfg["General"]["AutoCloseSeconds"] == 20 && (int)cfg["General"]["AnnouncementsPerPage"] == 4, "values in the file are kept");
         Check(cfg["Rewards"]["ReadRewards"]["Items"].Count() == 1 && cfg["Rewards"]["ReadRewards"]["Items"][0]["Shortname"]?.ToString() == "wood", "reward items are read as written (no doubling on load and save)");
         Check(cfg["General"]["MaxStoredAnnouncements"] != null && cfg["Discord"]["AvatarUrl"] != null && cfg["Polls"] != null, "options the file did not have are written with their defaults");
+        Fresh(preBoot: () =>
+        {
+            Sim.ConfigFiles["config:NewsBroadcaster"] = @"{ ""SelectedTheme"": ""Mine"",
+              ""Themes"": { ""Mine"": { ""PanelBg"": ""0.2 0.1 0.1 1"", ""HeaderBg"": ""0 0 0 1"", ""ContentBg"": ""0 0 0 1"", ""ButtonPrimary"": ""1 0 0 1"", ""ButtonSecondary"": ""0 0 0 1"", ""TextTitle"": ""1 1 1 1"", ""TextNormal"": ""1 1 1 1"", ""TextMuted"": ""1 1 1 1"" } } }";
+        });
+        cfg = JObject.Parse(Sim.ConfigFiles["config:NewsBroadcaster"]);
+        Check((string)cfg["Themes"]["Mine"]["PanelBg"] == "0.2 0.1 0.1 1" && cfg["Themes"]["Mine"]["HeaderBg"] == null && cfg["Themes"]["Mine"]["ButtonSecondary"] == null && !Sim.LogLines.Any(l => l.StartsWith("ERR")),
+            "a theme that still has HeaderBg / ButtonSecondary loads; the two unused colours are left out when the config is saved");
         const string brokenConfig = @"{ ""General"": { ""ServerName"": ""MY SERVER"", }, oops";
         Fresh(preBoot: () => { Sim.ConfigFiles["config:NewsBroadcaster"] = brokenConfig; });
         Check(Sim.ConfigFiles["config:NewsBroadcaster"] == brokenConfig, "a config file that can't be read is left alone, so the typo can be fixed");
@@ -868,6 +876,16 @@ static class Tests
         H.CfgSet("Discord.PostGroupOnlyPosts", true);
         H.Call("SendToDiscord", vip);
         Check(Sim.WebRequests.Count == webBefore + 1, "Discord.PostGroupOnlyPosts sends them after all");
+
+        string AudienceOf(BasePlayer p) => (string)H.AGet(H.AGet(((System.Collections.IDictionary)H.Get("editors"))[(ulong)p.userID], "Draft"), "Group") ?? "";
+        H.Console(admin, "news.admin.create");
+        var audiences = new List<string>();
+        for (int i = 0; i < 4; i++) { H.Console(admin, "news.editor.toggle audience"); audiences.Add(AudienceOf(admin)); }
+        Check(string.Join(",", audiences) == "admin,vip,,admin", "AUDIENCE goes everyone > each group A-Z (not default) > everyone again: " + string.Join(",", audiences));
+        H.ASet(H.AGet(((System.Collections.IDictionary)H.Get("editors"))[(ulong)admin.userID], "Draft"), "Group", "removedgroup");
+        H.Console(admin, "news.editor.toggle audience");
+        Check(AudienceOf(admin) == "", "a group that no longer exists goes back to everyone");
+        H.Console(admin, "news.editor.cancel");
 
         // ---------------------------------------------------------------
         Section("Auto-delete");
@@ -2005,6 +2023,31 @@ static class Tests
         Check(Facepunch.Pool.Outstanding == 0, $"every pooled list was given back ({Facepunch.Pool.Outstanding} outstanding)");
         string pluginSource = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "NewsBroadcaster.cs"));
         Check(!pluginSource.Contains("System.Linq") && !pluginSource.Contains(".ToList()"), "the plugin does not use LINQ");
+
+        string MethodBody(string name)
+        {
+            var definition = System.Text.RegularExpressions.Regex.Match(pluginSource, @"^\s*(private|protected|public)\b[^\n;=]*\b" + name + @"\(", System.Text.RegularExpressions.RegexOptions.Multiline);
+            if (!definition.Success) return null;
+            int open = pluginSource.IndexOf('{', definition.Index), depth = 0;
+            for (int i = open; i < pluginSource.Length; i++)
+            {
+                if (pluginSource[i] == '{') depth++;
+                else if (pluginSource[i] == '}' && --depth == 0) return pluginSource.Substring(open, i - open + 1);
+            }
+            return null;
+        }
+        var throwaway = new List<string>();
+        foreach (string method in new[] { "SplitCommandLine", "CmdNewsShow", "CmdNewsPoll", "NextAudience", "CmdEditorToggle", "ShowEditor", "AddEditorOption" })
+        {
+            string body = MethodBody(method);
+            if (body == null || body.Contains("new List<") || body.Contains("new HashSet<") || body.Contains(".FindIndex(")) throwaway.Add(method);
+        }
+        Check(throwaway.Count == 0, "news.show / news.poll, the audience toggle and the editor make no throwaway lists (they use the pool)" + (throwaway.Count > 0 ? ": " + string.Join(" ", throwaway) : ""));
+
+        var themeFields = H.T.GetNestedType("UIColors", System.Reflection.BindingFlags.NonPublic).GetProperties().Select(p => p.Name).ToList();
+        string uiSource = string.Join("\n", pluginSource.Split('\n').Where(l => !l.Contains("swatches") && !System.Text.RegularExpressions.Regex.IsMatch(l, @"^\s*public string \w+ \{ get; set; \}|^\s*\w+ = ""[0-9. ]+"",?\s*$")));
+        var unusedColours = themeFields.Where(f => !System.Text.RegularExpressions.Regex.IsMatch(uiSource, @"\.\b" + f + @"\b")).ToList();
+        Check(themeFields.Count == 6 && unusedColours.Count == 0, "every theme colour is used by the UI, not only by the theme picker's swatches" + (unusedColours.Count > 0 ? ": " + string.Join(", ", unusedColours) : ""));
 
         Console.WriteLine($"\n{pass} passed, {fail} failed");
         foreach (var f in failures) Console.WriteLine("  - " + f);

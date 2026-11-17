@@ -92,6 +92,8 @@
 #### Config options added since the earlier builds
 `UnreadReminderOnConnect`, `RequireViewPermission`, `StripLinksFromBody`, `PopupImageFrame` (`Tall` / `Wide`), `ArchiveThumbnails`, `RoundedCorners`, `Notification.Position` (six positions), `Notification.OffsetX` / `OffsetY`, `Discord.AvatarUrl`, `Discord.PostGroupOnlyPosts`, `Discord.PostPollResults`, `Polls.AllowVoteChange`, `Polls.ShowResultsBeforeVoting`, `Polls.AnnounceResults`. All are added to your config with their defaults on first load.
 
+The theme colours `HeaderBg` and `ButtonSecondary` are gone. They coloured the header and footer bars and the secondary buttons of the earlier builds; the new design has thin dividers and soft buttons there, so they no longer did anything. A theme that still has them loads as before, and they are left out of the file when the config is saved.
+
 
 ## Earlier builds
 
