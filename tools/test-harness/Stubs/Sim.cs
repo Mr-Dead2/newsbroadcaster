@@ -48,7 +48,18 @@ namespace HarnessRuntime
 
         public static readonly HashSet<string> RootLayers = new HashSet<string> { "Overlay", "Hud", "Hud.Menu", "Under", "Overall", "OverlayNonScaled", "HudNonScaled", "UnderNonScaled", "Inventory" };
 
-        public static void Log(string line) { LogLines.Add(line); if (!Quiet) Console.WriteLine("  | " + line); }
+        public static void Log(string line)
+        {
+            LogLines.Add(line);
+            if (!Quiet) Console.WriteLine("  | " + line);
+            // In game every console line also goes through Unity's log (Application.logMessageReceived).
+            if (line.StartsWith("ERR ")) UnityEngine.Application.HarnessLog(line.Substring(4), UnityEngine.LogType.Error);
+            else if (line.StartsWith("WARN ")) UnityEngine.Application.HarnessLog(line.Substring(5), UnityEngine.LogType.Warning);
+            else UnityEngine.Application.HarnessLog(line, UnityEngine.LogType.Log);
+        }
+
+        // What ConsoleSystem.Run does with a server command line; a test sets it. Default: an unknown command.
+        public static Func<string, string> ConsoleRunner = line => string.Empty;
         public static void Chat(BasePlayer p, string msg)
         {
             if (!ChatLog.TryGetValue(p.userID, out var l)) ChatLog[p.userID] = l = new List<string>();
@@ -216,6 +227,7 @@ namespace HarnessRuntime
         {
             DataFiles.Clear(); ConfigFiles.Clear(); Hooks.Clear(); HookListeners.Clear(); FileWrites.Clear(); WebRequests.Clear(); Timers.Clear(); NextTicks.Clear();
             LogLines.Clear(); ChatLog.Clear(); ConsoleReplies.Clear(); Clients.Clear(); MissingLangKeys.Clear();
+            UnityEngine.Application.HarnessReset(); ConsoleRunner = line => string.Empty;
             Permission.UserPerms.Clear(); Permission.DefaultGroupPerms.Clear();
             Permission.GroupMembers.Clear(); Permission.CreateGroup("default", "default", 0); Permission.CreateGroup("admin", "admin", 1);
             BasePlayer.activePlayerList.Clear();

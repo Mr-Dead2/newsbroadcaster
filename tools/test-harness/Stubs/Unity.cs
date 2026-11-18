@@ -80,9 +80,23 @@ namespace UnityEngine
 
     public static class Debug
     {
-        public static void Log(object o) => Console.WriteLine(o);
-        public static void LogWarning(object o) => Console.WriteLine("WARN " + o);
-        public static void LogError(object o) => Console.WriteLine("ERR " + o);
+        public static void Log(object o) { Console.WriteLine(o); Application.HarnessLog(o?.ToString(), LogType.Log); }
+        public static void LogWarning(object o) { Console.WriteLine("WARN " + o); Application.HarnessLog(o?.ToString(), LogType.Warning); }
+        public static void LogError(object o) { Console.WriteLine("ERR " + o); Application.HarnessLog(o?.ToString(), LogType.Error); }
+    }
+
+    public enum LogType { Error, Assert, Warning, Log, Exception }
+
+    public sealed class Application
+    {
+        private Application() { }
+        public delegate void LogCallback(string condition, string stackTrace, LogType type);
+        // Unity raises this on the main thread for every log message (Oxide's console lines included).
+        public static event LogCallback logMessageReceived;
+
+        // Harness only: what a log message does in game, and a clean slate between tests.
+        public static void HarnessLog(string condition, LogType type) => logMessageReceived?.Invoke(condition ?? string.Empty, string.Empty, type);
+        public static void HarnessReset() => logMessageReceived = null;
     }
 }
 

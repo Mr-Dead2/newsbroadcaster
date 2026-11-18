@@ -294,6 +294,17 @@ namespace Facepunch
 
 public class ConsoleSystem
 {
+    // Real API: ConsoleSystem.Run(ConsoleSystem.Option.Server.Quiet(), "command args") returns the command's reply.
+    public struct Option
+    {
+        public bool IsServer { get; private set; }
+        public bool PrintOutput { get; private set; }
+        public static Option Server => new Option { IsServer = true, PrintOutput = true };
+        public Option Quiet() { PrintOutput = false; return this; }
+    }
+
+    public static string Run(Option options, string strCommand, params object[] args) => Sim.ConsoleRunner(strCommand);
+
     public class Arg
     {
         private readonly string fullString;

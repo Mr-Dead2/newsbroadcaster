@@ -14,6 +14,7 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="$(PluginFile)" Link="NewsBroadcasterTest.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)../../ingame-test/NewsBroadcasterBridge.cs" Link="NewsBroadcasterBridge.cs" />
     <ProjectReference Include="../Stubs/Stubs.csproj" />
     <PackageReference Include="Newtonsoft.Json" Version="13.0.3" />
   </ItemGroup>

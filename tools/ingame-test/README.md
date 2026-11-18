@@ -88,3 +88,45 @@ As the server owner you always count as an admin. Use a second account or a frie
 5. `oxide.usergroup remove <name> nbtest`: it is hidden again.
 6. `oxide.revoke user <name> newsbroadcaster.view` (with `RequireViewPermission` on): `/news` says you have no permission.
 7. Give yourself owner back: `ownerid <yourSteamID>`, `server.writecfg`, reconnect.
+
+## 6. Remote testing through GitHub (`NewsBroadcasterBridge.cs`)
+
+For a test server you can't reach from your desk (a hosted server). `NewsBroadcasterBridge.cs` reads one GitHub issue of this repository every 10 seconds. When an allowed GitHub user posts a comment with a `nbbridge` code block, it runs each line of the block as a server console command and posts what the console printed back to the issue. That lets a Claude Code session working on this repository compile, reload and self-test the plugin on the real server, without you typing the commands.
+
+**Test servers only.** Never install it on a live server and never ship it. Remove it and revoke its token when you're done testing.
+
+### Setup
+
+1. **A GitHub token.** On GitHub: Settings → Developer settings → Personal access tokens → **Fine-grained tokens** → Generate new token.
+   - Expiration: 30 days (or less).
+   - Repository access: **Only select repositories** → this repository.
+   - Permissions → Repository permissions → **Issues: Read and write**. Nothing else is needed.
+2. **The plugins.** Upload `NewsBroadcaster.cs`, `tools/ingame-test/NewsBroadcasterTest.cs` and `tools/ingame-test/NewsBroadcasterBridge.cs` to `oxide/plugins/`.
+3. **The config.** Open `oxide/config/NewsBroadcasterBridge.json`, paste the token into the first setting, save, and run `oxide.reload NewsBroadcasterBridge` in the server console.
+4. **The issue.** Open an issue titled `Test server bridge` (or let Claude open it). The bridge finds the newest open issue with that title. `nbbridge.status` in the server console says whether it is on and which issue it reads.
+
+### Sending commands
+
+A comment like this runs three commands:
+
+````
+```nbbridge
+oxide.reload NewsBroadcaster
+nbtest.run
+news.list
+```
+````
+
+- **Allowed users:** only comments from the repository owner are run. `AllowedUsers` in the config adds others. Comments from anyone else are ignored (the console says so), which matters because anyone can comment on a public repository.
+- **Allowed commands:** a line runs only if `Allowed commands` in the config permits it. By default that's `news.*`, `nbtest.*`, `oxide.reload` / `load` / `unload` for NewsBroadcaster, NewsBroadcasterTest and ImageLibrary, `oxide.plugins`, `oxide.version` and `server.save`. Everything else is refused, as are lines with `;` and anything that names the bridge itself.
+- **Extra lines:** `wait 10` collects console output for 10 more seconds (at most 120); `bridge.status` lists which plugins are loaded; lines starting with `#` are skipped.
+- **Timing:** the result comes within about 10 seconds, plus 2 seconds per command. After `oxide.reload` / `oxide.load`, the bridge waits 10 seconds so the compile result (or the compile errors) is included.
+- **Run once:** each comment runs once. A comment that already has a result is never run again, even after a reinstall. Comments older than 30 minutes are skipped (the result says so; post it again).
+
+### What gets posted
+
+The result is everything the server console printed while the commands ran, with **IP addresses blanked out**. This repository is public, so the issue and its results are public too. Don't use commands whose output you wouldn't publish. `status`, for example, is not allowed by default because it lists players' IPs and Steam IDs.
+
+What the bridge can't do:
+- **It can't upload files.** Oxide plugins can't write files, so you still upload a new `NewsBroadcaster.cs` yourself. Oxide reloads it on its own when the file changes; `oxide.reload NewsBroadcaster` in a comment does the same and shows the compile result.
+- **It can't see the game screen.** How the screens look in game still needs someone in game.
