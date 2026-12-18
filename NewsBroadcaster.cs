@@ -28,6 +28,8 @@ namespace Oxide.Plugins
         private const string PollPanelName = LayerName + ".Poll";
         private const string AutoCloseName = LayerName + ".AutoClose";
         private const string CountdownName = LayerName + ".Countdown";
+        private const string RemindButtonName = LayerName + ".Remind";
+        private const string PrimaryButtonName = LayerName + ".Primary";
         private const string EditorPanelName = LayerName + ".Editor";
         private const string ScreenName = LayerName + ".Screen";
         private const float SwitchFade = 0.3f;
@@ -69,11 +71,15 @@ namespace Oxide.Plugins
         private readonly Dictionary<ulong, AdminView> adminViews = new Dictionary<ulong, AdminView>();
         private readonly Dictionary<ulong, float> redrawCooldowns = new Dictionary<ulong, float>();
         private readonly Dictionary<ulong, Timer> redrawTimers = new Dictionary<ulong, Timer>();
+        private readonly HashSet<ulong> mustReadShown = new HashSet<ulong>();
+        private readonly Dictionary<ulong, float> remindCooldowns = new Dictionary<ulong, float>();
         private int toastCounter;
 
         private Timer scheduleTimer;
         private long scheduledFor;
         private bool maxStoredWarned;
+        private bool mapWiped;
+        private bool serverReady;
 
         private readonly List<Announcement> displayOrder = new List<Announcement>();
         private bool displayOrderDirty = true;
@@ -101,6 +107,8 @@ namespace Oxide.Plugins
         private const int DiscordEmbedDescriptionLimit = 4000;
         private const float LikeCooldownSeconds = 1.25f;
         private const float VoteCooldownSeconds = 0.75f;
+        private const float RemindCooldownSeconds = 1f;
+        private const long RemindLeadTicks = 30 * TimeSpan.TicksPerSecond;
         private const float RedrawCooldownSeconds = 0.4f;
         private const int MaxPollOptions = 4;
         private const int MaxPollOptionChars = 60;
@@ -137,6 +145,10 @@ namespace Oxide.Plugins
         private static readonly string[] TypeNames = { "Info", "Warning", "Alert", "Event", "Update" };
         private static readonly string[] TypeLabels = { "INFO", "WARNING", "ALERT", "EVENT", "UPDATE" };
         private static readonly string[] TypeFilterCommands = { "news.filter info", "news.filter warning", "news.filter alert", "news.filter event", "news.filter update" };
+        private static readonly string[] ScheduleNames = { "none", "time", "nextWipe", "everyWipe" };
+        private static readonly string[] ScheduleLabelKeys = { "ScheduleNow", "ScheduleAtTime", "ScheduleNextWipe", "ScheduleEveryWipe" };
+        private static readonly string[] ScheduleSaveKeys = { "SaveBroadcast", "SaveScheduled", "SaveForNextWipe", "SaveForEveryWipe" };
+        private static readonly string[] ScheduleBadgeKeys = { "DraftBadge", "ScheduledBadge", "NextWipeBadge", "EveryWipeBadge" };
         private static readonly int[] TitleFontSizes = { 32, 28, 26, 24, 22, 20, 18, 16 };
         private const int AutosaveKeepDays = 30;
 
@@ -188,6 +200,9 @@ namespace Oxide.Plugins
             public Dictionary<ulong, int> PollVotes = new Dictionary<ulong, int>();
             [JsonConverter(typeof(IdSetConverter))] public HashSet<ulong> ReadRewardedPlayers = new HashSet<ulong>();
             [JsonConverter(typeof(IdSetConverter))] public HashSet<ulong> LikeRewardedPlayers = new HashSet<ulong>();
+            [JsonConverter(typeof(IdSetConverter))] public HashSet<ulong> VoteRewardedPlayers = new HashSet<ulong>();
+            [JsonConverter(typeof(IdSetConverter))] public HashSet<ulong> ConfirmedPlayers = new HashSet<ulong>();
+            [JsonConverter(typeof(IdSetConverter))] public HashSet<ulong> RemindPlayers = new HashSet<ulong>();
         }
 
         class AutosaveData
@@ -302,6 +317,15 @@ namespace Oxide.Plugins
             public long PollEndsAt;
             public long CountdownTo;
             public string CountdownLabel = string.Empty;
+            public bool MustRead;
+            public ScheduleMode Schedule;
+            public long PublishAt;
+            public bool PublishNotify = true;
+            public bool PublishDiscord = true;
+            public string WipeTemplate = string.Empty;
+            [JsonIgnore] public HashSet<ulong> VoteRewardedPlayers = new HashSet<ulong>();
+            [JsonIgnore] public HashSet<ulong> ConfirmedPlayers = new HashSet<ulong>();
+            [JsonIgnore] public HashSet<ulong> RemindPlayers = new HashSet<ulong>();
         }
 
         class ArchiveFilter
@@ -332,6 +356,7 @@ namespace Oxide.Plugins
             public bool ExpireChanged;
             public bool PollTimerChanged;
             public string CountdownInput = string.Empty;
+            public string ScheduleInput = string.Empty;
             [JsonIgnore] public bool Publishes => IsNew || IsDraft;
             public long SavedAt;
 
@@ -348,6 +373,8 @@ namespace Oxide.Plugins
 
         enum AnnouncementType { Info, Warning, Alert, Event, Update }
 
+        enum ScheduleMode { None, AtTime, NextWipe, EveryWipe }
+
         class ConfigData
         {
             public GeneralSettings General { get; set; } = new GeneralSettings();
@@ -355,6 +382,7 @@ namespace Oxide.Plugins
             public DiscordSettings Discord { get; set; } = new DiscordSettings();
             public RewardSettings Rewards { get; set; } = new RewardSettings();
             public PollSettings Polls { get; set; } = new PollSettings();
+            public ReminderSettings Reminders { get; set; } = new ReminderSettings();
 
             public string SelectedTheme { get; set; } = "Default";
             public Dictionary<string, UIColors> Themes { get; set; } = new Dictionary<string, UIColors>();
@@ -419,6 +447,12 @@ namespace Oxide.Plugins
             public bool AnnounceResults { get; set; } = true;
         }
 
+        class ReminderSettings
+        {
+            public bool Enabled { get; set; } = true;
+            public int MinutesBefore { get; set; } = 5;
+        }
+
         class RewardItem
         {
             public string Shortname { get; set; } = "";
@@ -449,6 +483,12 @@ namespace Oxide.Plugins
             public RewardBundle LikeRewards { get; set; } = new RewardBundle
             {
                 Items = new List<RewardItem> { new RewardItem { Shortname = "scrap", Amount = 10 } }
+            };
+
+            public bool EnableVoteReward { get; set; } = false;
+            public RewardBundle VoteRewards { get; set; } = new RewardBundle
+            {
+                Items = new List<RewardItem> { new RewardItem { Shortname = "scrap", Amount = 5 } }
             };
 
             public bool NotifyOnReward { get; set; } = true;
@@ -696,7 +736,47 @@ namespace Oxide.Plugins
                 ["SpanNow"] = "under a minute",
                 ["DataFileNotSaved"] = "A NewsBroadcaster data file could not be read when the plugin loaded and is not being saved. Check the server console.",
                 ["AdminDeletesIn"] = "DELETES IN {0}",
-                ["AdminPollClosesIn"] = "POLL CLOSES IN {0}"
+                ["AdminPollClosesIn"] = "POLL CLOSES IN {0}",
+
+                ["ScheduleNow"] = "PUBLISH NOW",
+                ["ScheduleAtTime"] = "AT A SET TIME",
+                ["ScheduleNextWipe"] = "ON THE NEXT WIPE",
+                ["ScheduleEveryWipe"] = "ON EVERY WIPE",
+                ["SaveScheduled"] = "SCHEDULE ANNOUNCEMENT",
+                ["SaveForNextWipe"] = "SAVE FOR THE NEXT WIPE",
+                ["SaveForEveryWipe"] = "SAVE FOR EVERY WIPE",
+                ["ScheduleTimeField"] = "PUBLISH AT (SERVER TIME)",
+                ["ScheduleIn"] = "PUBLISHES IN {0}",
+                ["ScheduleInvalid"] = "NOT A TIME: TRY 19:00",
+                ["SchedulePast"] = "THAT TIME HAS PASSED",
+                ["ScheduleNextWipeInfo"] = "Goes live by itself right after the next map wipe.",
+                ["ScheduleEveryWipeInfo"] = "A copy goes live after every map wipe. Fills in {seed} {size} {date} {server}.",
+                ["Scheduled"] = "Scheduled: it goes live on {0} (in {1}).",
+                ["SavedForNextWipe"] = "Saved: it goes live right after the next map wipe.",
+                ["SavedForEveryWipe"] = "Saved: a copy goes live after every map wipe.",
+                ["ScheduleNeedsTime"] = "Enter when it should go live (e.g. 19:00, 2h or 2026-12-24 18:00), or pick PUBLISH NOW.",
+                ["ScheduleInPast"] = "That time has already passed. Pick a time in the future.",
+                ["ScheduledBadge"] = "SCHEDULED",
+                ["NextWipeBadge"] = "NEXT WIPE",
+                ["EveryWipeBadge"] = "EVERY WIPE",
+                ["AdminPublishesIn"] = "PUBLISHES IN {0}",
+                ["StatScheduledHint"] = "{0} SCHEDULED",
+                ["WipeCopyPublished"] = "A copy was published and sent to {0} online player(s). The template stays for the next wipe.",
+                ["ConsoleWipePublished"] = "Published {0} post(s) that were waiting for a wipe.",
+                ["ConsoleWipeNone"] = "No drafts are waiting for a wipe.",
+
+                ["OptionMustRead"] = "MUST READ",
+                ["MustReadBadge"] = "MUST READ",
+                ["ConfirmRead"] = "I HAVE READ THIS",
+                ["AdminConfirmed"] = "{0} CONFIRMED",
+
+                ["RemindMe"] = "REMIND ME",
+                ["ReminderOn"] = "✓ REMINDER SET",
+                ["ReminderSetChat"] = "Reminder set: you get a message at {0} (server time).",
+                ["ReminderKicker"] = "REMINDER",
+                ["ReminderChat"] = "Reminder: {0} - {1} {2}.",
+
+                ["RewardVote"] = "Thanks for voting! Reward: {0}"
             }, this);
         }
 
@@ -980,6 +1060,63 @@ namespace Oxide.Plugins
 
         private static bool IsExpired(Announcement ann) => ann.ExpiresAt > 0 && NowTicks >= ann.ExpiresAt;
 
+        private static ScheduleMode ValidSchedule(ScheduleMode mode) => mode >= ScheduleMode.None && mode <= ScheduleMode.EveryWipe ? mode : ScheduleMode.None;
+
+        private static ScheduleMode ScheduleOf(Announcement ann)
+        {
+            if (!ann.Draft) return ScheduleMode.None;
+            var mode = ValidSchedule(ann.Schedule);
+            return mode == ScheduleMode.AtTime && ann.PublishAt <= 0 ? ScheduleMode.None : mode;
+        }
+
+        private static bool WaitsForWipe(Announcement ann)
+        {
+            var mode = ScheduleOf(ann);
+            return mode == ScheduleMode.NextWipe || mode == ScheduleMode.EveryWipe;
+        }
+
+        private static void FillPlaceholders(Announcement ann)
+        {
+            ann.Title = LimitText(FillPlaceholders(ann.Title), MaxTitleChars);
+            ann.Text = LimitText(FillPlaceholders(ann.Text), MaxContentChars);
+        }
+
+        private static string FillPlaceholders(string text)
+        {
+            if (string.IsNullOrEmpty(text) || text.IndexOf('{') < 0) return text;
+            return text
+                .Replace("{server}", ConVar.Server.hostname ?? string.Empty)
+                .Replace("{seed}", ConVar.Server.seed.ToString(CultureInfo.InvariantCulture))
+                .Replace("{size}", ConVar.Server.worldsize.ToString(CultureInfo.InvariantCulture))
+                .Replace("{date}", DateTime.Now.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
+        }
+
+        private static bool NeedsConfirm(Announcement ann, ulong userId) => ann.MustRead && !ann.Draft && !string.IsNullOrEmpty(ann.Id) && !ann.ConfirmedPlayers.Contains(userId);
+
+        private bool HasUnconfirmedMustRead(ulong userId)
+        {
+            foreach (var ann in announcements)
+                if (NeedsConfirm(ann, userId) && !IsExpired(ann)) return true;
+            return false;
+        }
+
+        private Announcement MustReadFor(BasePlayer player)
+        {
+            ulong userId = player.userID;
+            int admin = -1;
+            foreach (var ann in announcements)
+                if (NeedsConfirm(ann, userId) && CanSee(player, ann, ref admin)) return ann;
+            return null;
+        }
+
+        private long ReminderDue(Announcement ann) => Math.Max(1L, ann.CountdownTo - Math.Max(0, config.Reminders.MinutesBefore) * TimeSpan.TicksPerMinute);
+
+        private bool CanRemind(Announcement ann) => config.Reminders.Enabled && !ann.Draft && ann.CountdownTo > 0 && ReminderDue(ann) > NowTicks + RemindLeadTicks;
+
+        private bool HasReminders(Announcement ann) => config.Reminders.Enabled && !ann.Draft && ann.CountdownTo > 0 && ann.RemindPlayers.Count > 0;
+
+        private string CountdownLabelOf(Announcement ann, BasePlayer player) => string.IsNullOrEmpty(ann.CountdownLabel) ? Msg("CountdownDefaultLabel", player) : ann.CountdownLabel.ToUpper();
+
         private bool CanSee(BasePlayer player, Announcement ann)
         {
             int admin = -1;
@@ -1059,7 +1196,7 @@ namespace Oxide.Plugins
             return Msg("SpanNow", player);
         }
 
-        private static string LocalTime(long utcTicks) => new DateTime(utcTicks, DateTimeKind.Utc).ToLocalTime().ToString(DateFormat, CultureInfo.InvariantCulture);
+        private static string LocalTime(long utcTicks) => new DateTime(Math.Max(0L, Math.Min(utcTicks, DateTime.MaxValue.Ticks)), DateTimeKind.Utc).ToLocalTime().ToString(DateFormat, CultureInfo.InvariantCulture);
 
         private static readonly Regex SpanPartRegex = new Regex(@"(\d+)\s*([dhm])", RegexOptions.Compiled | RegexOptions.IgnoreCase);
         private static readonly Regex SpanOnlyRegex = new Regex(@"^\s*(\d+\s*[dhm]\s*)+$", RegexOptions.Compiled | RegexOptions.IgnoreCase);
@@ -1138,7 +1275,13 @@ namespace Oxide.Plugins
                 ["group"] = ann.Group ?? string.Empty,
                 ["expiresAt"] = ann.ExpiresAt,
                 ["pollEndsAt"] = ann.PollEndsAt,
-                ["countdownTo"] = ann.CountdownTo
+                ["countdownTo"] = ann.CountdownTo,
+                ["draft"] = ann.Draft,
+                ["schedule"] = ScheduleNames[(int)ScheduleOf(ann)],
+                ["publishAt"] = ScheduleOf(ann) == ScheduleMode.AtTime ? ann.PublishAt : 0L,
+                ["mustRead"] = ann.MustRead,
+                ["confirmations"] = ann.ConfirmedPlayers.Count,
+                ["reminders"] = ann.RemindPlayers.Count
             };
         }
 
@@ -1287,18 +1430,35 @@ namespace Oxide.Plugins
             GenerateCornerTextures();
             RegisterAllImages();
             CheckScheduled();
+            serverReady = true;
+            if (mapWiped)
+            {
+                mapWiped = false;
+                PublishWipePosts();
+            }
             if (ImageLibrary == null || !ImageLibrary.IsLoaded)
                 PrintWarning("ImageLibrary is not loaded: thumbnails in the lists are left out and each player downloads a pop-up picture again every time it is shown. Install ImageLibrary to have pictures stored once.");
+        }
+
+        private void OnNewSave(string filename)
+        {
+            if (serverReady) PublishWipePosts();
+            else mapWiped = true;
         }
 
         private static bool HasExpiry(Announcement ann) => !ann.Draft && ann.ExpiresAt > 0;
 
         private static bool HasPollTimer(Announcement ann) => !ann.Draft && !ann.PollClosed && ann.PollEndsAt > 0 && HasPoll(ann);
 
+        private static bool HasPublishTimer(Announcement ann) => ScheduleOf(ann) == ScheduleMode.AtTime;
+
+        private static readonly Comparison<Announcement> ByPublishAt = (a, b) => a.PublishAt.CompareTo(b.PublishAt);
+
         private void CheckScheduled()
         {
             long now = NowTicks;
             bool changed = false;
+            List<Announcement> due = null;
 
             for (int i = announcements.Count - 1; i >= 0; i--)
             {
@@ -1308,16 +1468,30 @@ namespace Oxide.Plugins
                 {
                     RemoveAnnouncement(ann);
                     changed = true;
+                    continue;
                 }
-                else if (HasPollTimer(ann) && now >= ann.PollEndsAt)
+                if (HasPollTimer(ann) && now >= ann.PollEndsAt)
                 {
                     ann.PollClosed = true;
                     changed = true;
                     AnnouncePollResults(ann);
                 }
+                if (HasReminders(ann) && now >= ReminderDue(ann)) SendReminders(ann, now);
+                if (HasPublishTimer(ann) && now >= ann.PublishAt)
+                {
+                    if (due == null) due = Pool.Get<List<Announcement>>();
+                    due.Add(ann);
+                }
             }
 
             if (changed) SaveAnnouncements();
+            if (due != null)
+            {
+                due.Sort(ByPublishAt);
+                int reached;
+                foreach (var draft in due) Release(draft, out reached);
+                Pool.FreeUnmanaged(ref due);
+            }
             ScheduleNextCheck();
         }
 
@@ -1328,6 +1502,12 @@ namespace Oxide.Plugins
             {
                 if (HasExpiry(ann) && (next == 0 || ann.ExpiresAt < next)) next = ann.ExpiresAt;
                 if (HasPollTimer(ann) && (next == 0 || ann.PollEndsAt < next)) next = ann.PollEndsAt;
+                if (HasPublishTimer(ann) && (next == 0 || ann.PublishAt < next)) next = ann.PublishAt;
+                if (HasReminders(ann))
+                {
+                    long due = ReminderDue(ann);
+                    if (next == 0 || due < next) next = due;
+                }
             }
 
             bool running = scheduleTimer != null && !scheduleTimer.Destroyed;
@@ -1360,6 +1540,26 @@ namespace Oxide.Plugins
             if (DiscordConfigured && config.Discord.PostPollResults && (string.IsNullOrEmpty(ann.Group) || config.Discord.PostGroupOnlyPosts))
                 SendPollResultsToDiscord(ann);
         }
+
+        private void SendReminders(Announcement ann, long now)
+        {
+            if (now <= ann.CountdownTo + TimeSpan.TicksPerMinute)
+            {
+                string toastRoot = null;
+                Dictionary<string, string> toasts = null;
+                foreach (var p in BasePlayer.activePlayerList)
+                {
+                    if (p == null || !p.IsConnected || !ann.RemindPlayers.Contains(p.userID) || !CanView(p) || !CanSee(p, ann)) continue;
+                    if (config.Notification.Enabled && GetPrefs(p.userID).Popups) ShowNotification(p, ann, ref toastRoot, ref toasts, true);
+                    else SendReply(p, ReminderText(ann, p));
+                }
+                if (toasts != null) Pool.FreeUnmanaged(ref toasts);
+            }
+            ann.RemindPlayers.Clear();
+            MarkDirty(DataParts.Activity);
+        }
+
+        private string ReminderText(Announcement ann, BasePlayer player) => Msg("ReminderChat", player, ann.Title, CountdownLabelOf(ann, player), FormatSpan(ann.CountdownTo - NowTicks, player));
 
         private string PollResultText(Announcement ann, int[] counts, BasePlayer player)
         {
@@ -1449,14 +1649,18 @@ namespace Oxide.Plugins
                     LikedPlayers = ann.LikedPlayers,
                     PollVotes = ann.PollVotes,
                     ReadRewardedPlayers = ann.ReadRewardedPlayers,
-                    LikeRewardedPlayers = ann.LikeRewardedPlayers
+                    LikeRewardedPlayers = ann.LikeRewardedPlayers,
+                    VoteRewardedPlayers = ann.VoteRewardedPlayers,
+                    ConfirmedPlayers = ann.ConfirmedPlayers,
+                    RemindPlayers = ann.RemindPlayers
                 };
             }
             return activity;
         }
 
         private static bool HasActivity(Announcement ann) => ann.ReadByPlayers.Count > 0 || ann.LikedPlayers.Count > 0 || ann.PollVotes.Count > 0
-            || ann.ReadRewardedPlayers.Count > 0 || ann.LikeRewardedPlayers.Count > 0;
+            || ann.ReadRewardedPlayers.Count > 0 || ann.LikeRewardedPlayers.Count > 0 || ann.VoteRewardedPlayers.Count > 0
+            || ann.ConfirmedPlayers.Count > 0 || ann.RemindPlayers.Count > 0;
 
         private void TrimToMaxStored()
         {
@@ -1509,12 +1713,15 @@ namespace Oxide.Plugins
             foreach (var ann in announcements)
             {
                 PostActivity stored;
-                if (string.IsNullOrEmpty(ann.Id) || !activity.Posts.TryGetValue(ann.Id, out stored)) continue;
-                ann.ReadByPlayers = stored.ReadByPlayers;
-                ann.LikedPlayers = stored.LikedPlayers;
-                ann.PollVotes = stored.PollVotes;
-                ann.ReadRewardedPlayers = stored.ReadRewardedPlayers;
-                ann.LikeRewardedPlayers = stored.LikeRewardedPlayers;
+                if (string.IsNullOrEmpty(ann.Id) || !activity.Posts.TryGetValue(ann.Id, out stored) || stored == null) continue;
+                ann.ReadByPlayers = stored.ReadByPlayers ?? ann.ReadByPlayers;
+                ann.LikedPlayers = stored.LikedPlayers ?? ann.LikedPlayers;
+                ann.PollVotes = stored.PollVotes ?? ann.PollVotes;
+                ann.ReadRewardedPlayers = stored.ReadRewardedPlayers ?? ann.ReadRewardedPlayers;
+                ann.LikeRewardedPlayers = stored.LikeRewardedPlayers ?? ann.LikeRewardedPlayers;
+                ann.VoteRewardedPlayers = stored.VoteRewardedPlayers ?? ann.VoteRewardedPlayers;
+                ann.ConfirmedPlayers = stored.ConfirmedPlayers ?? ann.ConfirmedPlayers;
+                ann.RemindPlayers = stored.RemindPlayers ?? ann.RemindPlayers;
             }
 
             var pruned = DataParts.None;
@@ -1582,13 +1789,16 @@ namespace Oxide.Plugins
 
             bool mayPopup = config.General.ShowNewsOnConnect && announcements[0].Timestamp > seenBefore && GetPrefs(userId).JoinPopup;
             bool mayRemind = config.General.UnreadReminderOnConnect && !remindedPlayers.Contains(userId);
-            if ((!mayPopup && !mayRemind) || !CanView(player)) return;
+            bool mayMustRead = !mustReadShown.Contains(userId) && HasUnconfirmedMustRead(userId);
+            if (mayMustRead) mustReadShown.Add(userId);
+            if ((!mayPopup && !mayRemind && !mayMustRead) || !CanView(player)) return;
             var newest = NewestFor(player);
             if (newest == null) return;
 
             bool wantPopup = mayPopup && newest.Timestamp > seenBefore;
+            bool wantMustRead = mayMustRead && MustReadFor(player) != null;
             bool wantReminder = mayRemind && remindedPlayers.Add(userId);
-            if (!wantPopup && !wantReminder) return;
+            if (!wantPopup && !wantMustRead && !wantReminder) return;
 
             timer.Once(2f, () =>
             {
@@ -1596,19 +1806,21 @@ namespace Oxide.Plugins
                 var current = NewestFor(player);
                 if (current == null) return;
 
-                bool showPopup = wantPopup && !playersWithUiOpen.Contains(userId);
+                var show = wantMustRead ? MustReadFor(player) : null;
+                if (show == null && wantPopup) show = current;
+                bool showPopup = show != null && !playersWithUiOpen.Contains(userId);
 
                 if (wantReminder)
                 {
                     int fresh = 0, admin = -1;
                     foreach (var a in announcements)
                         if (a.Timestamp > seenBefore && CanSee(player, a, ref admin) && IsUnread(a, userId)) fresh++;
-                    if (showPopup && current.Timestamp > seenBefore && IsUnread(current, userId)) fresh--;
+                    if (showPopup && show.Timestamp > seenBefore && IsUnread(show, userId)) fresh--;
                     if (fresh > 0) SendReply(player, Msg(showPopup ? "UnreadReminderMore" : "UnreadReminder", player, fresh));
                 }
 
                 MarkSeen(userId, current.Timestamp);
-                if (showPopup) ShowPopup(player, current, PopupOrigin.Broadcast);
+                if (showPopup) ShowPopup(player, show, PopupOrigin.Broadcast);
             });
         }
 
@@ -1649,6 +1861,8 @@ namespace Oxide.Plugins
             adminViews.Clear();
             redrawCooldowns.Clear();
             redrawTimers.Clear();
+            mustReadShown.Clear();
+            remindCooldowns.Clear();
 
             if (dirtyParts != DataParts.None) SaveData(DataParts.None);
             saveTimer?.Destroy();
@@ -1674,6 +1888,8 @@ namespace Oxide.Plugins
             archiveFilters.Remove(id);
             adminViews.Remove(id);
             redrawCooldowns.Remove(id);
+            mustReadShown.Remove(id);
+            remindCooldowns.Remove(id);
             CancelRedraw(id);
             CancelReadRewardTimer(id);
             CancelAutoClose(id);
@@ -1713,6 +1929,9 @@ namespace Oxide.Plugins
             ann.Date = Now();
             ann.ExpiresAt = ann.ExpireDays > 0 ? now + ann.ExpireDays * TimeSpan.TicksPerDay : 0;
             ann.PollEndsAt = HasPoll(ann) && ann.PollHours > 0 ? now + ann.PollHours * TimeSpan.TicksPerHour : 0;
+            ann.Schedule = ScheduleMode.None;
+            ann.PublishAt = 0;
+            FillPlaceholders(ann);
         }
 
         private void AddAnnouncement(Announcement ann, bool draft)
@@ -1743,6 +1962,67 @@ namespace Oxide.Plugins
             SaveAnnouncements();
             RegisterImage(ann.ImageUrl);
             Interface.CallHook("OnNewsBroadcast", BuildHookData(ann));
+        }
+
+        private Announcement Release(Announcement draft, out int reached)
+        {
+            var live = draft;
+            if (ScheduleOf(draft) == ScheduleMode.EveryWipe)
+            {
+                live = WipeCopy(draft);
+                if (live.Pinned) UnpinOldCopies(draft.Id);
+                AddAnnouncement(live, false);
+            }
+            else PublishDraft(draft);
+
+            if (draft.PublishDiscord) SendToDiscord(live);
+            reached = draft.PublishNotify ? NotifyPlayers(live) : 0;
+            return live;
+        }
+
+        private Announcement WipeCopy(Announcement template)
+        {
+            return new Announcement
+            {
+                Id = NewAnnouncementId(),
+                Title = template.Title,
+                ImageUrl = template.ImageUrl,
+                Text = template.Text,
+                Author = template.Author,
+                Type = template.Type,
+                Pinned = template.Pinned,
+                PollOptions = new List<string>(template.PollOptions),
+                Group = template.Group,
+                ExpireDays = template.ExpireDays,
+                PollHours = template.PollHours,
+                CountdownTo = template.CountdownTo > NowTicks ? template.CountdownTo : 0,
+                CountdownLabel = template.CountdownLabel,
+                MustRead = template.MustRead,
+                WipeTemplate = template.Id
+            };
+        }
+
+        private void UnpinOldCopies(string templateId)
+        {
+            foreach (var old in announcements)
+            {
+                if (!old.Pinned || old.Draft || old.WipeTemplate != templateId) continue;
+                old.Pinned = false;
+                Interface.CallHook("OnNewsEdited", BuildHookData(old));
+            }
+        }
+
+        private int PublishWipePosts()
+        {
+            var due = Pool.Get<List<Announcement>>();
+            for (int i = announcements.Count - 1; i >= 0; i--)
+                if (WaitsForWipe(announcements[i])) due.Add(announcements[i]);
+
+            int count = due.Count, reached;
+            foreach (var draft in due) Release(draft, out reached);
+            Pool.FreeUnmanaged(ref due);
+            if (count > 0) Puts($"Map wipe: published {count} post(s) that were waiting for it.");
+            return count;
         }
 
         private Announcement CreateAnnouncement(string title, string imageUrl, string text, AnnouncementType type, string author, bool pinned, List<string> pollOptions = null)
@@ -1934,10 +2214,17 @@ namespace Oxide.Plugins
                 return;
             }
 
-            PublishDraft(ann);
-            SendToDiscord(ann);
-            NotifyPlayers(ann);
-            SendReply(arg, Msg("ConsolePublished", null, ann.Title));
+            int reached;
+            var live = Release(ann, out reached);
+            SendReply(arg, Msg("ConsolePublished", null, live.Title));
+        }
+
+        [ConsoleCommand("news.wipe")]
+        private void CmdNewsWipe(ConsoleSystem.Arg arg)
+        {
+            if (!RequireAdmin(arg)) return;
+            int published = PublishWipePosts();
+            SendReply(arg, published > 0 ? Msg("ConsoleWipePublished", null, published) : Msg("ConsoleWipeNone"));
         }
 
         [ConsoleCommand("news.list")]
@@ -1958,11 +2245,20 @@ namespace Oxide.Plugins
                 var a = announcements[i];
                 sb.Append($"[{i}] [{a.Type}] \"{a.Title}\" — {a.Date} by {a.Author}");
                 if (a.Draft) sb.Append(" [DRAFT]");
+                switch (ScheduleOf(a))
+                {
+                    case ScheduleMode.AtTime: sb.Append($" [PUBLISHES {LocalTime(a.PublishAt)}]"); break;
+                    case ScheduleMode.NextWipe: sb.Append(" [NEXT WIPE]"); break;
+                    case ScheduleMode.EveryWipe: sb.Append(" [EVERY WIPE]"); break;
+                }
                 if (a.Pinned) sb.Append(" [PINNED]");
+                if (a.MustRead) sb.Append(" [MUST READ]");
                 if (!string.IsNullOrEmpty(a.Group)) sb.Append($" [GROUP {a.Group}]");
                 if (a.ExpiresAt > 0) sb.Append($" [DELETES {LocalTime(a.ExpiresAt)}]");
                 if (HasPoll(a) && !a.PollClosed && a.PollEndsAt > 0) sb.Append($" [POLL CLOSES {LocalTime(a.PollEndsAt)}]");
-                sb.AppendLine($"  (id {a.Id}, {a.ReadByPlayers.Count} reads, {a.LikedPlayers.Count} likes)");
+                sb.Append($"  (id {a.Id}, {a.ReadByPlayers.Count} reads, {a.LikedPlayers.Count} likes");
+                if (a.MustRead) sb.Append($", {a.ConfirmedPlayers.Count} confirmed");
+                sb.AppendLine(")");
             }
             SendReply(arg, sb.ToString().TrimEnd());
         }
@@ -2204,6 +2500,9 @@ namespace Oxide.Plugins
             }
 
             ann.PollVotes[userId] = option;
+            if (previous < 0 && config.Rewards.EnableVoteReward && !ann.VoteRewardedPlayers.Contains(userId)
+                && GiveRewards(player, config.Rewards.VoteRewards, "RewardVote"))
+                ann.VoteRewardedPlayers.Add(userId);
             MarkDirty(DataParts.Activity);
             Interface.CallHook("OnNewsPollVote", player, BuildHookData(ann), option);
             StopAutoClose(player);
@@ -2271,6 +2570,68 @@ namespace Oxide.Plugins
             var container = new Ui();
             AddCountdownBlock(container, player, ann, string.IsNullOrEmpty(ann.ImageUrl) ? 0.03f : 0.5f);
             SwapUi(player, container, CountdownName);
+            if (!CanRemind(ann) && !ann.RemindPlayers.Contains(player.userID)) CuiHelper.DestroyUi(player, RemindButtonName);
+        }
+
+        [ConsoleCommand("news.remind")]
+        private void CmdNewsRemind(ConsoleSystem.Arg arg)
+        {
+            var player = arg.Player();
+            if (!RequireView(player)) return;
+
+            var ann = FindById(arg.GetString(0));
+            if (ann == null || !CanSee(player, ann)) return;
+
+            ulong userId = player.userID;
+            float now = UnityEngine.Time.realtimeSinceStartup;
+            float nextAllowed;
+            if (remindCooldowns.TryGetValue(userId, out nextAllowed) && now < nextAllowed) return;
+            remindCooldowns[userId] = now + RemindCooldownSeconds;
+
+            bool on = !ann.RemindPlayers.Contains(userId);
+            bool open = IsPopupOpen(userId, ann.Id);
+            if (on && !CanRemind(ann))
+            {
+                if (open) CuiHelper.DestroyUi(player, RemindButtonName);
+                return;
+            }
+
+            if (on) ann.RemindPlayers.Add(userId);
+            else ann.RemindPlayers.Remove(userId);
+            MarkDirty(DataParts.Activity);
+            ScheduleNextCheck();
+            if (on) SendReply(player, Msg("ReminderSetChat", player, LocalTime(ReminderDue(ann))));
+            StopAutoClose(player);
+
+            if (!open) return;
+            var container = new Ui();
+            AddRemindButton(container, player, ann, true);
+            SwapUi(player, container, RemindButtonName);
+        }
+
+        [ConsoleCommand("news.ack")]
+        private void CmdNewsAck(ConsoleSystem.Arg arg)
+        {
+            var player = arg.Player();
+            if (!RequireView(player)) return;
+
+            var ann = FindById(arg.GetString(0));
+            if (ann == null || !ann.MustRead || !CanSee(player, ann)) return;
+
+            ulong userId = player.userID;
+            if (!ann.ConfirmedPlayers.Add(userId)) return;
+            bool firstRead = ann.ReadByPlayers.Add(userId);
+            MarkDirty(DataParts.Activity);
+            var data = BuildHookData(ann);
+            if (firstRead) Interface.CallHook("OnNewsRead", player, data);
+            Interface.CallHook("OnNewsConfirmed", player, data);
+
+            if (!IsPopupOpen(userId, ann.Id)) return;
+            var origin = string.Equals(arg.GetString(1), "archive", StringComparison.OrdinalIgnoreCase) ? PopupOrigin.Archive : PopupOrigin.Direct;
+            var container = new Ui();
+            SetSurface(container, PopupPanel, Opaque(config.Colors.PanelBg));
+            AddPopupPrimary(container, player, ann, origin);
+            SwapUi(player, container, PrimaryButtonName);
         }
 
         [ConsoleCommand("news.settings")]
@@ -2463,15 +2824,19 @@ namespace Oxide.Plugins
                     PollHours = original.PollHours,
                     PollEndsAt = original.PollEndsAt,
                     CountdownTo = original.CountdownTo,
-                    CountdownLabel = original.CountdownLabel
+                    CountdownLabel = original.CountdownLabel,
+                    MustRead = original.MustRead,
+                    Schedule = original.Schedule,
+                    PublishAt = original.PublishAt
                 },
                 EditingId = original.Id,
                 IsDraft = original.Draft,
-                Notify = original.Draft,
-                Discord = original.Draft && DiscordConfigured,
+                Notify = original.Draft && original.PublishNotify,
+                Discord = original.Draft && DiscordConfigured && original.PublishDiscord,
                 Poll = HasPoll(original),
                 PollClosed = original.PollClosed,
-                CountdownInput = original.CountdownTo > 0 ? LocalTime(original.CountdownTo) : string.Empty
+                CountdownInput = original.CountdownTo > 0 ? LocalTime(original.CountdownTo) : string.Empty,
+                ScheduleInput = original.Draft && original.PublishAt > 0 ? LocalTime(original.PublishAt) : string.Empty
             };
             session.LoadPollOptions(original);
             editors[player.userID] = session;
@@ -2502,7 +2867,8 @@ namespace Oxide.Plugins
                     ExpireDays = original.ExpireDays,
                     PollHours = original.PollHours,
                     CountdownTo = futureCountdown ? original.CountdownTo : 0,
-                    CountdownLabel = original.CountdownLabel
+                    CountdownLabel = original.CountdownLabel,
+                    MustRead = original.MustRead
                 },
                 Discord = DiscordConfigured,
                 Poll = HasPoll(original),
@@ -2523,9 +2889,10 @@ namespace Oxide.Plugins
             var ann = FindById(arg.GetString(0));
             if (ann != null && ann.Draft)
             {
-                PublishDraft(ann);
-                SendToDiscord(ann);
-                SendReply(player, Msg("DraftPublished", player, NotifyPlayers(ann)));
+                string key = ScheduleOf(ann) == ScheduleMode.EveryWipe ? "WipeCopyPublished" : ann.PublishNotify ? "DraftPublished" : "PublishedNoNotify";
+                int reached;
+                Release(ann, out reached);
+                SendReply(player, Msg(key, player, reached));
             }
             ShowAdminList(player, arg.GetInt(1, 0));
         }
@@ -2826,6 +3193,12 @@ namespace Oxide.Plugins
                     ann.CountdownTo = target > 0 ? target : 0;
                     if (target > 0) session.CountdownInput = LocalTime(target);
                     break;
+                case "schedule":
+                    session.ScheduleInput = LimitText(value, 40).Trim();
+                    long at = ParseCountdown(session.ScheduleInput, NowTicks);
+                    ann.PublishAt = at > 0 ? at : 0;
+                    if (at > 0) session.ScheduleInput = LocalTime(at);
+                    break;
             }
             AutosaveEditor(player, session);
             RefreshEditorHint(player, session, field);
@@ -2869,6 +3242,12 @@ namespace Oxide.Plugins
                 case "polltimer":
                     session.Draft.PollHours = NextPreset(PollTimerPresets, session.Draft.PollHours);
                     session.PollTimerChanged = true;
+                    break;
+                case "mustread": session.Draft.MustRead = !session.Draft.MustRead; break;
+                case "schedule":
+                    if (!session.Publishes) return;
+                    var mode = ValidSchedule(session.Draft.Schedule);
+                    session.Draft.Schedule = mode == ScheduleMode.EveryWipe ? ScheduleMode.None : mode + 1;
                     break;
                 default:
                     return;
@@ -2914,6 +3293,11 @@ namespace Oxide.Plugins
         {
             var session = GetEditor(player);
             if (session == null) return;
+            if (!session.IsNew)
+            {
+                var current = FindById(session.EditingId);
+                if (current != null) session.IsDraft = current.Draft;
+            }
             if (!session.Publishes) asDraft = false;
 
             var draft = session.Draft;
@@ -2934,6 +3318,15 @@ namespace Oxide.Plugins
                 return;
             }
 
+            var schedule = session.Publishes && !asDraft ? ValidSchedule(draft.Schedule) : ScheduleMode.None;
+            if (schedule == ScheduleMode.AtTime && draft.PublishAt <= NowTicks)
+            {
+                SendReply(player, Msg(draft.PublishAt <= 0 ? "ScheduleNeedsTime" : "ScheduleInPast", player));
+                ShowEditor(player);
+                return;
+            }
+            bool keepDraft = asDraft || schedule != ScheduleMode.None;
+
             Announcement ann;
             bool published;
             bool pollJustClosed = false;
@@ -2951,8 +3344,9 @@ namespace Oxide.Plugins
                 };
                 if (pollOptions != null && pollOptions.Count >= 2) ann.PollOptions = pollOptions;
                 ApplyEditorSettings(draft, ann);
-                AddAnnouncement(ann, asDraft);
-                published = !asDraft;
+                ApplySchedule(ann, schedule, draft.PublishAt, session);
+                AddAnnouncement(ann, keepDraft);
+                published = !keepDraft;
             }
             else
             {
@@ -2974,8 +3368,14 @@ namespace Oxide.Plugins
                 ann.Pinned = draft.Pinned;
                 ApplyPollEdit(ann, session, pollOptions);
                 ApplyEditorSettings(draft, ann);
+                if (ann.Draft) ApplySchedule(ann, schedule, draft.PublishAt, session);
+                if (ann.CountdownTo <= 0 && ann.RemindPlayers.Count > 0)
+                {
+                    ann.RemindPlayers.Clear();
+                    dirtyParts |= DataParts.Activity;
+                }
 
-                if (ann.Draft && !asDraft)
+                if (ann.Draft && !keepDraft)
                 {
                     PublishDraft(ann);
                     published = true;
@@ -2991,6 +3391,7 @@ namespace Oxide.Plugins
                         if (!HasPoll(ann)) ann.PollEndsAt = 0;
                         else if (session.PollTimerChanged) ann.PollEndsAt = ann.PollHours > 0 ? now + ann.PollHours * TimeSpan.TicksPerHour : 0;
                         pollJustClosed = !wasClosed && ann.PollClosed && HasPoll(ann);
+                        FillPlaceholders(ann);
                     }
                     SaveAnnouncements();
                     RegisterImage(ann.ImageUrl);
@@ -3001,10 +3402,13 @@ namespace Oxide.Plugins
             CloseEditor(player.userID);
             if (pollJustClosed) AnnouncePollResults(ann);
 
-            if (asDraft)
+            if (keepDraft)
             {
                 ShowAdminList(player, 0);
-                SendReply(player, Msg("DraftSaved", player));
+                SendReply(player, schedule == ScheduleMode.AtTime ? Msg("Scheduled", player, LocalTime(ann.PublishAt), FormatSpan(ann.PublishAt - NowTicks, player))
+                    : schedule == ScheduleMode.NextWipe ? Msg("SavedForNextWipe", player)
+                    : schedule == ScheduleMode.EveryWipe ? Msg("SavedForEveryWipe", player)
+                    : Msg("DraftSaved", player));
                 return;
             }
 
@@ -3024,6 +3428,15 @@ namespace Oxide.Plugins
             to.PollHours = HasPoll(to) ? from.PollHours : 0;
             to.CountdownTo = from.CountdownTo;
             to.CountdownLabel = from.CountdownLabel;
+            to.MustRead = from.MustRead;
+        }
+
+        private void ApplySchedule(Announcement ann, ScheduleMode schedule, long publishAt, EditorSession session)
+        {
+            ann.Schedule = schedule;
+            ann.PublishAt = schedule == ScheduleMode.AtTime ? publishAt : 0;
+            ann.PublishNotify = session.Notify;
+            ann.PublishDiscord = session.Discord || !DiscordConfigured;
         }
 
         [ConsoleCommand("news.editor.cancel")]
@@ -3078,12 +3491,21 @@ namespace Oxide.Plugins
                 Pinned = OptionFlag(options, "pinned", false),
                 Group = group,
                 ExpireDays = (int)Math.Max(0L, Math.Min(365L, OptionNumber(options, "expireDays"))),
-                CountdownLabel = LimitText(OptionText(options, "countdownLabel"), MaxCountdownLabelChars).Trim()
+                CountdownLabel = LimitText(OptionText(options, "countdownLabel"), MaxCountdownLabelChars).Trim(),
+                MustRead = OptionFlag(options, "mustRead", false),
+                PublishNotify = OptionFlag(options, "notify", true),
+                PublishDiscord = OptionFlag(options, "discord", true)
             };
 
+            ann.CountdownTo = OptionTicks(options, "countdownTo");
+            long publishAt = OptionTicks(options, "publishAt");
+            string onWipe = OptionText(options, "onWipe").Trim();
+            ann.Schedule = string.Equals(onWipe, "every", StringComparison.OrdinalIgnoreCase) ? ScheduleMode.EveryWipe
+                : string.Equals(onWipe, "next", StringComparison.OrdinalIgnoreCase) ? ScheduleMode.NextWipe
+                : publishAt > NowTicks ? ScheduleMode.AtTime : ScheduleMode.None;
+            if (ann.Schedule == ScheduleMode.AtTime) ann.PublishAt = publishAt;
+
             object value;
-            if (options.TryGetValue("countdownTo", out value) && value is DateTime) ann.CountdownTo = ((DateTime)value).ToUniversalTime().Ticks;
-            else ann.CountdownTo = Math.Max(0L, OptionNumber(options, "countdownTo"));
 
             var pollOptions = options.TryGetValue("pollOptions", out value) ? value as System.Collections.IEnumerable : null;
             if (pollOptions != null && !(value is string))
@@ -3099,7 +3521,7 @@ namespace Oxide.Plugins
                 }
             }
 
-            bool draft = OptionFlag(options, "draft", false);
+            bool draft = OptionFlag(options, "draft", false) || ann.Schedule != ScheduleMode.None;
             AddAnnouncement(ann, draft);
             if (!draft)
             {
@@ -3153,6 +3575,13 @@ namespace Oxide.Plugins
             return bool.TryParse(value.ToString(), out parsed) ? parsed : fallback;
         }
 
+        private static long OptionTicks(Dictionary<string, object> options, string key)
+        {
+            object value;
+            long ticks = options.TryGetValue(key, out value) && value is DateTime ? ((DateTime)value).ToUniversalTime().Ticks : OptionNumber(options, key);
+            return Math.Max(0L, Math.Min(ticks, DateTime.MaxValue.Ticks));
+        }
+
         private static long OptionNumber(Dictionary<string, object> options, string key)
         {
             object value;
@@ -3196,13 +3625,13 @@ namespace Oxide.Plugins
             }
         }
 
-        private void ShowNotification(BasePlayer player, Announcement ann, ref string root, ref Dictionary<string, string> toasts)
+        private void ShowNotification(BasePlayer player, Announcement ann, ref string root, ref Dictionary<string, string> toasts, bool reminder = false)
         {
             string safeTitle = ann.Title ?? string.Empty;
 
             if (config.Notification.UseNotifyPlugin && Notify != null && Notify.IsLoaded)
             {
-                Notify.Call("SendNotify", player.UserIDString, config.Notification.NotifyType, safeTitle);
+                Notify.Call("SendNotify", player.UserIDString, config.Notification.NotifyType, reminder ? ReminderText(ann, player) : safeTitle);
                 return;
             }
 
@@ -3217,7 +3646,7 @@ namespace Oxide.Plugins
             string json;
             if (!toasts.TryGetValue(language, out json))
             {
-                json = BuildToast(player, ann, safeTitle, root);
+                json = BuildToast(player, ann, safeTitle, root, reminder);
                 toasts[language] = json;
             }
 
@@ -3239,7 +3668,7 @@ namespace Oxide.Plugins
             });
         }
 
-        private string BuildToast(BasePlayer player, Announcement ann, string safeTitle, string root)
+        private string BuildToast(BasePlayer player, Announcement ann, string safeTitle, string root, bool reminder)
         {
             string anchorMin, anchorMax, offset;
             ToastPlacement(out anchorMin, out anchorMax, out offset);
@@ -3258,7 +3687,7 @@ namespace Oxide.Plugins
             AddSurface(container, root, "0 0", "1 1", "0.055 0.064 0.08 1", RadiusCard, $"news.view {ann.Id}", card, PanelRim);
             AddAccentBar(container, card, typeColor, 7f);
 
-            string kicker = Msg(HasPoll(ann) ? "NewPoll" : "NewAnnouncement", player);
+            string kicker = Msg(reminder ? "ReminderKicker" : ann.MustRead ? "MustReadBadge" : HasPoll(ann) ? "NewPoll" : "NewAnnouncement", player);
             container.Add(new CuiLabel
             {
                 Text = { Text = $"{kicker}  <color={RgbaToHex(typeColor)}>•  {TypeLabel(ann.Type)}</color>", FontSize = 9, Align = TextAnchor.LowerLeft, Color = c.ButtonPrimary, Font = FontBold },
@@ -3273,7 +3702,11 @@ namespace Oxide.Plugins
 
             container.Add(new CuiLabel
             {
-                Text = { Text = Msg("ClickToRead", player), FontSize = 8, Align = TextAnchor.UpperLeft, Color = c.TextMuted, Font = FontRegular },
+                Text =
+                {
+                    Text = reminder ? $"{CountdownLabelOf(ann, player)} {FormatSpan(ann.CountdownTo - NowTicks, player).ToUpper()}" : Msg("ClickToRead", player),
+                    FontSize = 8, Align = TextAnchor.UpperLeft, Color = reminder ? c.ButtonPrimary : c.TextMuted, Font = reminder ? FontBold : FontRegular
+                },
                 RectTransform = { AnchorMin = "0.06 0.06", AnchorMax = "0.9 0.30" }
             }, card);
 
@@ -3824,6 +4257,30 @@ namespace Oxide.Plugins
             }, PopupPanel, LikeButtonName);
         }
 
+        private void AddRemindButton(Ui container, BasePlayer player, Announcement ann, bool pop = false)
+        {
+            var c = config.Colors;
+            bool on = ann.RemindPlayers.Contains(player.userID);
+            float fade = pop ? 0.25f : 0f;
+            container.Add(new CuiButton
+            {
+                Button = { Color = Blend(on ? MixAlpha(c.ButtonPrimary, 0.16f) : Ghost, Opaque(c.PanelBg)), Command = $"news.remind {ann.Id}", FadeIn = fade },
+                Text = { Text = Msg(on ? "ReminderOn" : "RemindMe", player), FontSize = 10, Align = TextAnchor.MiddleCenter, Color = on ? c.ButtonPrimary : c.TextNormal, Font = FontBold, FadeIn = fade },
+                RectTransform = { AnchorMin = "0.145 0.028", AnchorMax = "0.30 0.082" }
+            }, PopupPanel, RemindButtonName);
+        }
+
+        private void AddPopupPrimary(Ui container, BasePlayer player, Announcement ann, PopupOrigin origin)
+        {
+            string command, text;
+            bool archive = origin == PopupOrigin.Archive;
+            if (origin == PopupOrigin.Preview) { command = "news.editor.back"; text = Msg("BackToEditor", player); }
+            else if (NeedsConfirm(ann, player.userID)) { command = archive ? $"news.ack {ann.Id} archive" : $"news.ack {ann.Id}"; text = Msg("ConfirmRead", player); }
+            else if (archive) { command = $"news.page {GetArchivePage(player.userID)}"; text = Msg("BackToArchive", player); }
+            else { command = "news.page 0 reset"; text = Msg("ViewArchive", player); }
+            AddPrimaryButton(container, PopupPanel, text, command, "0.78 0.028", "0.97 0.082", config.Colors.ButtonPrimary, "1 1 1 1", 11, PrimaryButtonName);
+        }
+
         private bool IsPopupOpen(ulong userId, string annId)
         {
             string open;
@@ -3861,6 +4318,8 @@ namespace Oxide.Plugins
                 pillLeft = AddHeaderPill(container, mainPanel, Msg("PollLabel", player), MixAlpha(c.ButtonPrimary, 0.22f), c.ButtonPrimary, pillLeft);
             if (!string.IsNullOrEmpty(ann.Group))
                 pillLeft = AddHeaderPill(container, mainPanel, Msg("GroupOnly", player, ann.Group.ToUpper()), "1 1 1 0.10", c.TextTitle, pillLeft);
+            if (ann.MustRead)
+                pillLeft = AddHeaderPill(container, mainPanel, Msg("MustReadBadge", player), MixAlpha(HintWarn, 0.18f), HintWarn, pillLeft);
             container.Add(new CuiLabel
             {
                 Text = { Text = config.General.ServerName, FontSize = 12, Align = TextAnchor.MiddleLeft, Color = c.TextMuted, Font = FontBold },
@@ -3893,7 +4352,7 @@ namespace Oxide.Plugins
                 AddCornerMasks(container, imgPanel, panelColor, RadiusCard);
             }
 
-            string titleText = (string.IsNullOrEmpty(ann.Title) ? Msg("NoTitle", player) : ann.Title).ToUpper();
+            string titleText = (string.IsNullOrEmpty(ann.Title) ? Msg("NoTitle", player) : preview ? FillPlaceholders(ann.Title) : ann.Title).ToUpper();
             int titleSize = PickTitleFontSize(titleText, (0.97f - contentLeft) * PopupWidthUnits, 0.13f * PopupHeightUnits);
             container.Add(new CuiElement
             {
@@ -3927,7 +4386,7 @@ namespace Oxide.Plugins
                 AddPollBlock(container, player, ann, preview);
             }
 
-            string bodyText = ann.Text ?? string.Empty;
+            string bodyText = (preview ? FillPlaceholders(ann.Text) : ann.Text) ?? string.Empty;
             int wrap = hasImage ? BodyWrapWithImage : BodyWrapFullWidth;
             int estLines = CountBodyLines(bodyText, wrap) + 1;
             float viewportUnits = (bodyTop - bodyBottom) * PopupHeightUnits;
@@ -3972,16 +4431,13 @@ namespace Oxide.Plugins
             else if (!string.IsNullOrEmpty(ann.Id))
             {
                 AddLikeButton(container, player, ann);
+                if (ann.CountdownTo > 0 && (CanRemind(ann) || ann.RemindPlayers.Contains(player.userID))) AddRemindButton(container, player, ann);
             }
 
-            string footerCommand, footerText;
-            if (preview) { footerCommand = "news.editor.back"; footerText = Msg("BackToEditor", player); }
-            else if (origin == PopupOrigin.Archive) { footerCommand = $"news.page {GetArchivePage(player.userID)}"; footerText = Msg("BackToArchive", player); }
-            else { footerCommand = "news.page 0 reset"; footerText = Msg("ViewArchive", player); }
+            AddPopupPrimary(container, player, ann, origin);
 
-            AddPrimaryButton(container, mainPanel, footerText, footerCommand, "0.78 0.028", "0.97 0.082", c.ButtonPrimary);
-
-            if (origin == PopupOrigin.Broadcast && config.General.EnableAutoClose)
+            bool autoClose = origin == PopupOrigin.Broadcast && config.General.EnableAutoClose && !NeedsConfirm(ann, player.userID);
+            if (autoClose)
             {
                 container.Add(new CuiElement
                 {
@@ -4001,7 +4457,7 @@ namespace Oxide.Plugins
 
             if (playSound) PlaySound(player);
 
-            if (origin == PopupOrigin.Broadcast && config.General.EnableAutoClose)
+            if (autoClose)
             {
                 ulong userId = player.userID;
                 CancelAutoClose(userId);
@@ -4031,7 +4487,7 @@ namespace Oxide.Plugins
             float top = BodyTop - 0.008f, bottom = top - 0.062f;
             AddSurface(container, PopupPanel, Anchor(contentLeft, bottom), Anchor(0.97f, top), MixAlpha(c.ButtonPrimary, 0.10f), RadiusCard, null, CountdownName, MixAlpha(c.ButtonPrimary, 0.30f));
 
-            string label = string.IsNullOrEmpty(ann.CountdownLabel) ? Msg("CountdownDefaultLabel", player) : ann.CountdownLabel.ToUpper();
+            string label = CountdownLabelOf(ann, player);
             container.Add(new CuiLabel
             {
                 Text = { Text = label, FontSize = 11, Align = TextAnchor.MiddleLeft, Color = c.ButtonPrimary, Font = FontBold },
@@ -4333,7 +4789,14 @@ namespace Oxide.Plugins
                 }, itemPanel);
 
                 float badgeRight = 0.765f;
-                if (isUnread)
+                if (NeedsConfirm(ann, userId))
+                {
+                    string mustText = Msg("MustReadBadge", player);
+                    float mustWidth = Math.Max(0.06f, (mustText.Length * 5f + 16f) / ArchiveWidthUnits);
+                    AddBadge(container, itemPanel, mustText, Blend(MixAlpha(HintWarn, 0.22f), rowColor), HintWarn, badgeRight - mustWidth, badgeRight);
+                    badgeRight -= mustWidth + 0.01f;
+                }
+                else if (isUnread)
                 {
                     AddBadge(container, itemPanel, Msg("UnreadBadge", player), c.ButtonPrimary, "1 1 1 1", badgeRight - 0.06f, badgeRight);
                     badgeRight -= 0.07f;
@@ -4359,7 +4822,7 @@ namespace Oxide.Plugins
                 }
                 if (ann.CountdownTo > now)
                 {
-                    string label = string.IsNullOrEmpty(ann.CountdownLabel) ? Msg("CountdownDefaultLabel", player) : ann.CountdownLabel.ToUpper();
+                    string label = CountdownLabelOf(ann, player);
                     pollTag += $"<color={RgbaToHex(c.ButtonPrimary)}>{label} {FormatSpan(ann.CountdownTo - now, player).ToUpper()}</color>   ";
                     previewChars -= label.Length + 9;
                 }
@@ -4654,10 +5117,15 @@ namespace Oxide.Plugins
         private void AddAdminStats(Ui container, BasePlayer player, string panel, Grid g, string surface)
         {
             var c = config.Colors;
-            int published = 0, drafts = 0, pinned = 0, reads = 0, likes = 0, votes = 0, openPolls = 0;
+            int published = 0, drafts = 0, scheduled = 0, pinned = 0, reads = 0, likes = 0, votes = 0, openPolls = 0;
             foreach (var ann in announcements)
             {
-                if (ann.Draft) { drafts++; continue; }
+                if (ann.Draft)
+                {
+                    drafts++;
+                    if (ScheduleOf(ann) != ScheduleMode.None) scheduled++;
+                    continue;
+                }
                 published++;
                 if (ann.Pinned) pinned++;
                 reads += ann.ReadByPlayers.Count;
@@ -4671,7 +5139,7 @@ namespace Oxide.Plugins
             var cards = new[]
             {
                 new[] { Msg("StatPublished", player), published.ToString(), Msg("StatPinnedHint", player, pinned), c.ButtonPrimary },
-                new[] { Msg("StatDrafts", player), drafts.ToString(), Msg("StatDraftsHint", player), "0.62 0.63 0.68 1" },
+                new[] { Msg("StatDrafts", player), drafts.ToString(), scheduled > 0 ? Msg("StatScheduledHint", player, scheduled) : Msg("StatDraftsHint", player), "0.62 0.63 0.68 1" },
                 new[] { Msg("StatReads", player), reads.ToString(), Msg("StatReadsHint", player, perPost), "0.2 0.7 0.9 1" },
                 new[] { Msg("StatLikes", player), likes.ToString(), Msg("StatLikesHint", player, likeRate), "0.96 0.40 0.44 1" },
                 new[] { Msg("StatVotes", player), votes.ToString(), Msg("StatVotesHint", player, openPolls), "0.6 0.3 0.8 1" }
@@ -4802,7 +5270,12 @@ namespace Oxide.Plugins
             float x = textLeft;
             x = AddRowPill(container, name, r, TypeLabel(ann.Type), typeColor, "1 1 1 1", x, lineTop, pillBottom);
             if (ann.Pinned) x = AddRowPill(container, name, r, Msg("PinnedBadge", player), PinGold, PinGoldText, x, lineTop, pillBottom);
-            if (ann.Draft) x = AddRowPill(container, name, r, Msg("DraftBadge", player), Blend("1 1 1 0.16", rowColor), c.TextTitle, x, lineTop, pillBottom);
+            var schedule = ScheduleOf(ann);
+            if (ann.Draft)
+                x = schedule == ScheduleMode.None
+                    ? AddRowPill(container, name, r, Msg("DraftBadge", player), Blend("1 1 1 0.16", rowColor), c.TextTitle, x, lineTop, pillBottom)
+                    : AddRowPill(container, name, r, Msg(ScheduleBadgeKeys[(int)schedule], player), Blend(MixAlpha(HintGood, 0.2f), rowColor), HintGood, x, lineTop, pillBottom);
+            if (ann.MustRead) x = AddRowPill(container, name, r, Msg("MustReadBadge", player), Blend(MixAlpha(HintWarn, 0.22f), rowColor), HintWarn, x, lineTop, pillBottom);
             if (HasPoll(ann)) x = AddRowPill(container, name, r, Msg("PollLabel", player), Blend(MixAlpha(c.ButtonPrimary, 0.22f), rowColor), c.ButtonPrimary, x, lineTop, pillBottom);
             if (!string.IsNullOrEmpty(ann.Group)) x = AddRowPill(container, name, r, Msg("GroupOnly", player, ann.Group.ToUpper()), Blend("1 1 1 0.12", rowColor), c.TextTitle, x, lineTop, pillBottom);
 
@@ -4811,6 +5284,8 @@ namespace Oxide.Plugins
             if (!string.IsNullOrEmpty(ann.EditedDate)) meta += $"  •  {Msg("EditedTag", player)}";
             if (!ann.Draft && ann.ExpiresAt > now) meta += $"  •  <color={RgbaToHex(HintWarn)}>{Msg("AdminDeletesIn", player, FormatSpan(ann.ExpiresAt - now, player).ToUpper())}</color>";
             if (!ann.Draft && IsPollOpen(ann) && ann.PollEndsAt > 0) meta += $"  •  <color={RgbaToHex(HintWarn)}>{Msg("AdminPollClosesIn", player, FormatSpan(ann.PollEndsAt - now, player).ToUpper())}</color>";
+            if (schedule == ScheduleMode.AtTime) meta += $"  •  <color={RgbaToHex(HintGood)}>{Msg("AdminPublishesIn", player, FormatSpan(ann.PublishAt - now, player).ToUpper())}</color>";
+            if (!ann.Draft && ann.MustRead) meta += $"  •  {Msg("AdminConfirmed", player, ann.ConfirmedPlayers.Count)}";
             container.Add(new CuiLabel
             {
                 Text = { Text = meta, FontSize = 9, Align = TextAnchor.MiddleLeft, Color = c.TextMuted, Font = FontRegular },
@@ -4985,13 +5460,25 @@ namespace Oxide.Plugins
                 else if (ann.CountdownTo <= 0) { text = Msg("CountdownInvalid", player); color = HintBad; }
                 else if (ann.CountdownTo <= now) { text = Msg("CountdownPast", player); color = HintWarn; }
                 else { text = Msg("CountdownEnds", player, LocalTime(ann.CountdownTo), FormatSpan(ann.CountdownTo - now, player)); color = HintGood; }
-                AddEditorHint(container, ".CountdownHint", text, color, TextAnchor.UpperLeft, "0.652 0.262", "0.965 0.298");
+                AddEditorHint(container, ".CountdownHint", text, color, TextAnchor.UpperLeft, "0.652 0.237", "0.965 0.273");
+            }
+
+            if ((only == null || only == "schedule") && session.Publishes && ValidSchedule(ann.Schedule) == ScheduleMode.AtTime)
+            {
+                string text, color;
+                long now = NowTicks;
+                if (string.IsNullOrEmpty(session.ScheduleInput)) { text = Msg("ScheduleTimeField", player); color = c.TextMuted; }
+                else if (ann.PublishAt <= 0) { text = Msg("ScheduleInvalid", player); color = HintBad; }
+                else if (ann.PublishAt <= now) { text = Msg("SchedulePast", player); color = HintWarn; }
+                else { text = Msg("ScheduleIn", player, FormatSpan(ann.PublishAt - now, player).ToUpper()); color = HintGood; }
+                float left = session.Poll ? EditorSideMiddle + 0.0075f : EditorSideLeft;
+                AddEditorHint(container, ".ScheduleHint", text, color, TextAnchor.LowerLeft, Anchor(left, 0.195f), Anchor(EditorSideRight, 0.235f));
             }
         }
 
         private void RefreshEditorHint(BasePlayer player, EditorSession session, string field)
         {
-            string name = field == "title" ? ".TitleCount" : field == "image" ? ".ImageHint" : field == "text" ? ".BodyCount" : field == "cdtime" ? ".CountdownHint" : null;
+            string name = field == "title" ? ".TitleCount" : field == "image" ? ".ImageHint" : field == "text" ? ".BodyCount" : field == "cdtime" ? ".CountdownHint" : field == "schedule" ? ".ScheduleHint" : null;
             UiScreen screen;
             if (name == null || player == null || !currentScreens.TryGetValue(player.userID, out screen) || screen != UiScreen.Editor) return;
 
@@ -5156,23 +5643,31 @@ namespace Oxide.Plugins
                     expireInfo = Msg("ExpireCountsFromPublish", player);
             }
             container.Add(new CuiLabel { Text = { Text = expireInfo, FontSize = 9, Align = TextAnchor.UpperLeft, Color = c.TextMuted, Font = FontRegular }, RectTransform = { AnchorMin = "0.817 0.49", AnchorMax = "0.965 0.537" } }, editorPanel);
+            AddEditorToggle(container, editorPanel, Msg("OptionMustRead", player), "news.editor.toggle mustread", ann.MustRead, R, RM - 0.0075f, c, 0.482f, 0.532f);
 
-            AddEditorLabel(container, editorPanel, Msg("CountdownTitleField", player), 0.455f, 0.495f, c, R, RR);
-            AddEditorInput(container, editorPanel, "cdlabel", ann.CountdownLabel, MaxCountdownLabelChars, 0.4f, 0.455f, false, R, RR);
-            AddEditorLabel(container, editorPanel, Msg("CountdownTimeField", player), 0.355f, 0.395f, c, R, RR);
-            AddEditorInput(container, editorPanel, "cdtime", session.CountdownInput, 40, 0.3f, 0.355f, false, R, RR);
+            AddEditorLabel(container, editorPanel, Msg("CountdownTitleField", player), 0.43f, 0.47f, c, R, RR);
+            AddEditorInput(container, editorPanel, "cdlabel", ann.CountdownLabel, MaxCountdownLabelChars, 0.375f, 0.43f, false, R, RR);
+            AddEditorLabel(container, editorPanel, Msg("CountdownTimeField", player), 0.33f, 0.37f, c, R, RR);
+            AddEditorInput(container, editorPanel, "cdtime", session.CountdownInput, 40, 0.275f, 0.33f, false, R, RR);
+
+            var schedule = session.Publishes ? ValidSchedule(ann.Schedule) : ScheduleMode.None;
+            float scheduleLeft = session.Poll ? RM + 0.0075f : R;
+            if (schedule == ScheduleMode.AtTime)
+                AddEditorInput(container, editorPanel, "schedule", session.ScheduleInput, 40, 0.14f, 0.195f, false, scheduleLeft, RR);
+            else if (schedule != ScheduleMode.None)
+                container.Add(new CuiLabel { Text = { Text = Msg(schedule == ScheduleMode.NextWipe ? "ScheduleNextWipeInfo" : "ScheduleEveryWipeInfo", player), FontSize = 9, Align = TextAnchor.LowerLeft, Color = c.TextMuted, Font = FontRegular }, RectTransform = { AnchorMin = Anchor(scheduleLeft, 0.14f), AnchorMax = Anchor(RR, 0.235f) } }, editorPanel);
 
             if (session.Poll)
             {
-                AddEditorLabel(container, editorPanel, Msg("PollTimerLabel", player), 0.215f, 0.255f, c, R, RR);
+                AddEditorLabel(container, editorPanel, Msg("PollTimerLabel", player), 0.195f, 0.235f, c, R, RM - 0.0075f);
                 string pollTimer = ann.PollHours <= 0 ? Msg("PollTimerManual", player)
                     : ann.PollHours == 1 ? Msg("PollTimerHour", player)
                     : ann.PollHours == 24 ? Msg("PollTimerDay", player)
                     : ann.PollHours % 24 == 0 ? Msg("PollTimerDays", player, ann.PollHours / 24)
                     : Msg("PollTimerHours", player, ann.PollHours);
-                AddCycleButton(container, editorPanel, pollTimer, "news.editor.toggle polltimer", R, RM - 0.0075f, 0.16f, 0.215f, c, ann.PollHours > 0);
+                AddCycleButton(container, editorPanel, pollTimer, "news.editor.toggle polltimer", R, RM - 0.0075f, 0.14f, 0.195f, c, ann.PollHours > 0);
                 if (!session.Publishes)
-                    AddEditorToggle(container, editorPanel, Msg("OptionPollClosed", player), "news.editor.toggle pollclosed", session.PollClosed, RM + 0.0075f, RR, c, 0.16f, 0.215f);
+                    AddEditorToggle(container, editorPanel, Msg("OptionPollClosed", player), "news.editor.toggle pollclosed", session.PollClosed, RM + 0.0075f, RR, c, 0.14f, 0.195f);
             }
 
             AddEditorHints(container, player, session);
@@ -5181,16 +5676,17 @@ namespace Oxide.Plugins
             container.Add(new CuiPanel { Image = { Color = "0 0 0 0" }, RectTransform = { AnchorMin = "0 0", AnchorMax = "1 0.115" } }, editorPanel, footerPanel);
             AddHairline(container, editorPanel, 0.115f, 0.035f, 0.965f);
 
-            AddGhostButton(container, footerPanel, Msg("Cancel", player), "news.editor.cancel", "0.035 0.2", "0.16 0.8", c.TextNormal, 11);
-            AddGhostButton(container, footerPanel, Msg("Preview", player), "news.editor.preview", "0.17 0.2", "0.3 0.8", c.TextTitle, 11);
+            AddGhostButton(container, footerPanel, Msg("Cancel", player), "news.editor.cancel", "0.035 0.2", "0.15 0.8", c.TextNormal, 11);
+            AddGhostButton(container, footerPanel, Msg("Preview", player), "news.editor.preview", "0.16 0.2", "0.28 0.8", c.TextTitle, 11);
             if (session.Publishes)
             {
-                AddGhostButton(container, footerPanel, Msg("SaveDraft", player), "news.editor.savedraft", "0.31 0.2", "0.47 0.8", c.TextTitle, 11);
-                AddPrimaryButton(container, footerPanel, Msg("SaveBroadcast", player), "news.editor.save", "0.48 0.2", "0.965 0.8", c.ButtonPrimary);
+                AddGhostButton(container, footerPanel, Msg("SaveDraft", player), "news.editor.savedraft", "0.29 0.2", "0.43 0.8", c.TextTitle, 11);
+                AddCycleButton(container, footerPanel, Msg(ScheduleLabelKeys[(int)schedule], player), "news.editor.toggle schedule", 0.44f, 0.62f, 0.2f, 0.8f, c, schedule != ScheduleMode.None);
+                AddPrimaryButton(container, footerPanel, Msg(ScheduleSaveKeys[(int)schedule], player), "news.editor.save", "0.63 0.2", "0.965 0.8", c.ButtonPrimary);
             }
             else
             {
-                AddPrimaryButton(container, footerPanel, Msg("SaveChanges", player), "news.editor.save", "0.31 0.2", "0.965 0.8", c.ButtonPrimary);
+                AddPrimaryButton(container, footerPanel, Msg("SaveChanges", player), "news.editor.save", "0.29 0.2", "0.965 0.8", c.ButtonPrimary);
             }
 
             ApplyFadeRamp(container, contentStart, 0.12f * anim, 0.38f * anim);

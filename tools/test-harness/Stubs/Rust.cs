@@ -417,3 +417,14 @@ namespace Facepunch
         }
     }
 }
+
+namespace ConVar
+{
+    // The server convars a plugin reads (server.hostname / server.seed / server.worldsize).
+    public class Server
+    {
+        public static string hostname = "My Untitled Rust Server";
+        public static int seed = 1337;
+        public static int worldsize = 4500;
+    }
+}

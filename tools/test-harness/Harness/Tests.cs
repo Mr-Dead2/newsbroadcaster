@@ -518,7 +518,7 @@ static class Tests
         H.Call("OnPlayerDisconnected", admin, "bye");
         H.Call("OnPlayerDisconnected", player, "bye");
         bool clean = true;
-        foreach (var f in new[] { "editors", "playersWithUiOpen", "adminSelections", "openPopups", "archivePages", "remindedPlayers", "readRewardTimers", "autoCloseTimers", "notificationTimers", "likeCooldowns", "voteCooldowns", "currentScreens", "toastNames", "archiveFilters", "adminViews", "redrawCooldowns", "redrawTimers" })
+        foreach (var f in new[] { "editors", "playersWithUiOpen", "adminSelections", "openPopups", "archivePages", "remindedPlayers", "readRewardTimers", "autoCloseTimers", "notificationTimers", "likeCooldowns", "voteCooldowns", "currentScreens", "toastNames", "archiveFilters", "adminViews", "redrawCooldowns", "redrawTimers", "mustReadShown", "remindCooldowns" })
         {
             var coll = H.Get(f);
             int n = (int)coll.GetType().GetProperty("Count").GetValue(coll);
@@ -1772,6 +1772,394 @@ static class Tests
         Check(Oxide.Core.Libraries.Permission.Lookups == permissionChecks, "a player who respawns with nothing new costs no permission lookup");
 
         // ---------------------------------------------------------------
+        Section("Scheduled publishing");
+        Fresh();
+        H.CfgSet("Discord.Enabled", true);
+        H.CfgSet("Discord.WebhookUrl", "https://discord.com/api/webhooks/1/x");
+        Func<BasePlayer, object> editorOf = p => ((System.Collections.IDictionary)H.Get("editors"))[p.userID.Get()];
+        Func<BasePlayer, IEnumerable<string>> inputsOf = p => H.Live(p).SelectMany(e => e["components"].Children<JObject>()).Where(c => (string)c["type"] == "UnityEngine.UI.InputField").Select(c => (string)c["text"]);
+        Func<long, string> serverTime = ticks => new DateTime(ticks, DateTimeKind.Utc).ToLocalTime().ToString("yyyy-MM-dd HH:mm", System.Globalization.CultureInfo.InvariantCulture);
+        Func<Oxide.Plugins.Timer> nextCheck = () => (Oxide.Plugins.Timer)H.Get("scheduleTimer");
+        H.Console(admin, "news.admin.create");
+        H.Console(admin, "news.editor.input title Server restart tonight");
+        Check(H.Texts(admin).Contains("PUBLISH NOW") && H.Texts(admin).Contains("PUBLISH ANNOUNCEMENT") && H.Commands(admin).Contains("news.editor.toggle schedule"), "a new post publishes now by default; WHEN can be changed in the footer");
+        H.Console(admin, "news.editor.toggle schedule");
+        Check(H.Texts(admin).Contains("AT A SET TIME") && H.Texts(admin).Contains("SCHEDULE ANNOUNCEMENT") && H.Texts(admin).Contains("PUBLISH AT (SERVER TIME)"), "WHEN: AT A SET TIME asks for the time and the main button schedules");
+        int scheduledHooks = HooksNamed("OnNewsBroadcast"), scheduledWeb = Sim.WebRequests.Count;
+        H.Console(admin, "news.editor.save");
+        Check(LastChat(admin) == "Enter when it should go live (e.g. 19:00, 2h or 2026-12-24 18:00), or pick PUBLISH NOW." && H.AnnByTitle("Server restart tonight") == null, "without a time nothing is saved, and the admin is told what to enter");
+        H.Console(admin, "news.editor.input schedule nope");
+        Check(H.Texts(admin).Contains("NOT A TIME: TRY 19:00") && CuiWarnings().Count == 0, "a time it can't read is flagged while typing (the hint is swapped in place)");
+        H.Console(admin, "news.editor.input schedule 2h");
+        Check(H.Texts(admin).Any(t => t == "PUBLISHES IN 1H 59M" || t == "PUBLISHES IN 2H 0M"), "...a good one shows when it goes live");
+        H.Console(admin, "news.editor.save");
+        var restart = H.AnnByTitle("Server restart tonight");
+        Check(restart != null && (bool)H.AGet(restart, "Draft") && H.AGet(restart, "Schedule").ToString() == "AtTime" && Math.Abs((long)H.AGet(restart, "PublishAt") - (DateTime.UtcNow.Ticks + 2 * TimeSpan.TicksPerHour)) < TimeSpan.TicksPerMinute,
+            "SCHEDULE ANNOUNCEMENT keeps it as a draft with its publish time");
+        Check(LastChat(admin) == $"Scheduled: it goes live on {serverTime((long)H.AGet(restart, "PublishAt"))} (in 1h 59m)." && HooksNamed("OnNewsBroadcast") == scheduledHooks && Sim.WebRequests.Count == scheduledWeb && !ToastOpen(player),
+            "the admin is told when; nothing is sent yet (no hook, no Discord, no toast)");
+        Check(H.Texts(admin).Contains("SCHEDULED") && H.Texts(admin).Any(t => t.Contains("PUBLISHES IN 1H 59M")) && H.Texts(admin).Contains("1 SCHEDULED"), "News Management tags it SCHEDULED, says when it goes live and counts it on the DRAFTS card");
+        H.Chat(player, "news");
+        Check(!H.Texts(player).Contains("SERVER RESTART TONIGHT"), "players don't see it yet");
+        H.Console(player, "news.close");
+        Check(nextCheck() != null && Math.Abs(nextCheck().Delay - 3600f) < 0.01f, "the one timer looks again within the hour");
+        H.Console(null, "news.list");
+        Check(Sim.ConsoleReplies.Last().Contains($"[PUBLISHES {serverTime((long)H.AGet(restart, "PublishAt"))}]"), "news.list shows when it publishes");
+        H.ASet(restart, "PublishAt", DateTime.UtcNow.Ticks + 20 * TimeSpan.TicksPerSecond);
+        H.Call("ScheduleNextCheck");   // the test moved the time by hand
+        Check(nextCheck().Delay > 18f && nextCheck().Delay <= 20f, "the timer is set for the moment it goes live");
+        H.ASet(restart, "PublishAt", DateTime.UtcNow.Ticks - 1);
+        Sim.Advance(21);
+        Check(!(bool)H.AGet(restart, "Draft") && ReferenceEquals(Ann0, restart) && H.AGet(restart, "Schedule").ToString() == "None" && (long)H.AGet(restart, "PublishAt") == 0, "at that time it is published, as the newest post");
+        Check(HooksNamed("OnNewsBroadcast") == scheduledHooks + 1 && Sim.WebRequests.Count == scheduledWeb + 1 && ToastOpen(player), "...and announced like any post: OnNewsBroadcast, Discord, toast");
+        H.Console(player, "news.close.notif"); H.Console(admin, "news.close.notif");
+
+        H.Console(admin, "news.admin.create");
+        H.Console(admin, "news.editor.input title Quiet maintenance");
+        H.Console(admin, "news.editor.toggle notify");
+        H.Console(admin, "news.editor.toggle discord");
+        H.Console(admin, "news.editor.toggle schedule");
+        H.Console(admin, "news.editor.input schedule 30m");
+        H.Console(admin, "news.editor.save");
+        var quietMaint = H.AnnByTitle("Quiet maintenance");
+        Check(!(bool)H.AGet(quietMaint, "PublishNotify") && !(bool)H.AGet(quietMaint, "PublishDiscord"), "a scheduled draft remembers NOTIFY and DISCORD");
+        H.Console(admin, $"news.admin.edit {H.Id(quietMaint)}");
+        Check(H.Texts(admin).Contains("AT A SET TIME") && inputsOf(admin).Contains(serverTime((long)H.AGet(quietMaint, "PublishAt"))) && !(bool)H.AGet(editorOf(admin), "Notify") && !(bool)H.AGet(editorOf(admin), "Discord"),
+            "opening it again shows its time, NOTIFY and DISCORD as saved");
+        H.Console(admin, "news.editor.cancel");
+        int quietWeb = Sim.WebRequests.Count;
+        H.ASet(quietMaint, "PublishAt", DateTime.UtcNow.Ticks + 5 * TimeSpan.TicksPerSecond);
+        H.Call("ScheduleNextCheck");
+        H.ASet(quietMaint, "PublishAt", DateTime.UtcNow.Ticks - 1);
+        Sim.Advance(6);
+        Check(!(bool)H.AGet(quietMaint, "Draft") && !ToastOpen(player) && Sim.WebRequests.Count == quietWeb, "...and goes live without a toast or a Discord post");
+
+        H.Console(admin, "news.admin.create");
+        H.Console(admin, "news.editor.input title Too late");
+        H.Console(admin, "news.editor.toggle schedule");
+        H.Console(admin, "news.editor.input schedule 10m");
+        H.ASet(H.AGet(editorOf(admin), "Draft"), "PublishAt", DateTime.UtcNow.Ticks - TimeSpan.TicksPerMinute);
+        H.Console(admin, "news.editor.save");
+        Check(LastChat(admin) == "That time has already passed. Pick a time in the future." && H.AnnByTitle("Too late") == null && H.Texts(admin).Contains("TOO LATE") == false && UiOpen(admin), "a time that passed while the editor was open is refused (the editor stays open)");
+        H.Console(admin, "news.editor.input schedule 1h");
+        H.Console(admin, "news.editor.savedraft");
+        var tooLate = H.AnnByTitle("Too late");
+        Check((bool)H.AGet(tooLate, "Draft") && H.AGet(tooLate, "Schedule").ToString() == "None" && (long)H.AGet(tooLate, "PublishAt") == 0 && LastChat(admin) == "Draft saved. Publish it from News Management when it's ready.",
+            "SAVE DRAFT keeps a plain draft, not scheduled");
+
+        H.Console(admin, "news.admin.create");
+        H.Console(admin, "news.editor.input title Change of plan");
+        H.Console(admin, "news.editor.toggle schedule");
+        H.Console(admin, "news.editor.input schedule 3h");
+        H.Console(admin, "news.editor.save");
+        var plan = H.AnnByTitle("Change of plan");
+        H.Console(admin, $"news.admin.edit {H.Id(plan)}");
+        for (int i = 0; i < 3; i++) H.Console(admin, "news.editor.toggle schedule");
+        Check(H.Texts(admin).Contains("PUBLISH NOW") && H.Texts(admin).Contains("PUBLISH ANNOUNCEMENT"), "WHEN cycles back to PUBLISH NOW");
+        H.Console(admin, "news.editor.save");
+        Check(!(bool)H.AGet(plan, "Draft") && ToastOpen(player) && (long)H.AGet(plan, "PublishAt") == 0, "...and saving then publishes the scheduled draft at once");
+        H.Console(player, "news.close.notif"); H.Console(admin, "news.close.notif");
+        H.Console(admin, "news.admin.create");
+        H.Console(admin, "news.editor.input title By console");
+        H.Console(admin, "news.editor.toggle schedule");
+        H.Console(admin, "news.editor.input schedule 5h");
+        H.Console(admin, "news.editor.save");
+        H.Console(null, $"news.publish {H.Id(H.AnnByTitle("By console"))}");
+        Check(!(bool)H.AGet(H.AnnByTitle("By console"), "Draft") && Sim.ConsoleReplies.Last().Contains("By console"), "news.publish publishes a scheduled draft now");
+        Check(nextCheck() == null, "nothing left to wait for: no timer");
+
+        string apiLater = (string)H.Call("API_CreateNews", new Dictionary<string, object> { ["title"] = "From another plugin", ["publishAt"] = DateTime.Now.AddHours(3), ["notify"] = false });
+        var apiLaterPost = H.AnnByTitle("From another plugin");
+        Check(apiLater != null && (bool)H.AGet(apiLaterPost, "Draft") && H.AGet(apiLaterPost, "Schedule").ToString() == "AtTime" && Math.Abs((long)H.AGet(apiLaterPost, "PublishAt") - DateTime.UtcNow.AddHours(3).Ticks) < TimeSpan.TicksPerMinute && !(bool)H.AGet(apiLaterPost, "PublishNotify"),
+            "API_CreateNews: publishAt schedules it (and keeps notify=false for later)");
+        H.Call("API_CreateNews", new Dictionary<string, object> { ["title"] = "Past time", ["publishAt"] = DateTime.UtcNow.AddHours(-1).Ticks, ["notify"] = false });
+        Check(!(bool)H.AGet(H.AnnByTitle("Past time"), "Draft"), "...a publishAt that already passed publishes at once");
+        var apiNews = (Dictionary<string, object>)H.Call("API_GetNews", apiLater);
+        Check((string)apiNews["schedule"] == "time" && (long)apiNews["publishAt"] == (long)H.AGet(apiLaterPost, "PublishAt") && (bool)apiNews["draft"], "the hook payload says when it publishes");
+
+        long pastTicks = DateTime.UtcNow.Ticks - TimeSpan.TicksPerMinute, laterTicks = DateTime.UtcNow.Ticks + TimeSpan.TicksPerHour / 2;
+        Fresh(preBoot: () =>
+        {
+            Sim.DataFiles[NewsJson] = @"{ ""Announcements"": [
+                { ""Id"": ""later"", ""Title"": ""Still waiting"", ""Text"": ""b"", ""Timestamp"": 3000, ""Draft"": true, ""Schedule"": 1, ""PublishAt"": " + laterTicks + @" },
+                { ""Id"": ""missed"", ""Title"": ""Missed while down"", ""Text"": ""a"", ""Timestamp"": 2000, ""Draft"": true, ""Schedule"": 1, ""PublishAt"": " + pastTicks + @" },
+                { ""Id"": ""odd"", ""Title"": ""Odd schedule"", ""Text"": ""a"", ""Timestamp"": 1500, ""Draft"": true, ""Schedule"": 9, ""PublishAt"": " + pastTicks + @" },
+                { ""Id"": ""plain"", ""Title"": ""Plain draft"", ""Text"": ""a"", ""Timestamp"": 1000, ""Draft"": true } ] }";
+        });
+        Check(!(bool)H.AGet(H.AnnByTitle("Missed while down"), "Draft") && (bool)H.AGet(H.AnnByTitle("Still waiting"), "Draft") && (bool)H.AGet(H.AnnByTitle("Plain draft"), "Draft") && (bool)H.AGet(H.AnnByTitle("Odd schedule"), "Draft"),
+            "after a restart, a time that passed while the server was down publishes at once; the rest waits (an unknown schedule value is a plain draft)");
+        Check(nextCheck() != null && nextCheck().Delay > 1790f && nextCheck().Delay <= 1800f, "...and the timer waits for the next one");
+
+        // ---------------------------------------------------------------
+        Section("Wipe posts");
+        Fresh();
+        H.CfgSet("Discord.Enabled", true);
+        H.CfgSet("Discord.WebhookUrl", "https://discord.com/api/webhooks/1/x");
+        H.Console(admin, "news.admin.create");
+        H.Console(admin, "news.editor.input title Fresh wipe is live");
+        H.Console(admin, "news.editor.input text Seed {seed}, size {size}, on {server}. Wiped {date}.");
+        H.Console(admin, "news.editor.toggle schedule");
+        H.Console(admin, "news.editor.toggle schedule");
+        Check(H.Texts(admin).Contains("ON THE NEXT WIPE") && H.Texts(admin).Contains("SAVE FOR THE NEXT WIPE") && H.Texts(admin).Contains("Goes live by itself right after the next map wipe."), "WHEN: ON THE NEXT WIPE");
+        string today = DateTime.Now.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+        H.Console(admin, "news.editor.preview");
+        Check(H.Texts(admin).Any(t => t == $"Seed 1337, size 4500, on My Untitled Rust Server. Wiped {today}."), "the preview fills in {seed} {size} {server} {date} with today's values");
+        H.Console(admin, "news.editor.back");
+        H.Console(admin, "news.editor.save");
+        var nextWipe = H.AnnByTitle("Fresh wipe is live");
+        Check((bool)H.AGet(nextWipe, "Draft") && H.AGet(nextWipe, "Schedule").ToString() == "NextWipe" && ((string)H.AGet(nextWipe, "Text")).Contains("{seed}") && LastChat(admin) == "Saved: it goes live right after the next map wipe.",
+            "saved as a draft that waits for the wipe (placeholders kept)");
+        H.Console(admin, "news.admin.create");
+        H.Console(admin, "news.editor.input title Wipe {date}");
+        H.Console(admin, "news.editor.input text Map size {size}, seed {seed}.");
+        H.Console(admin, "news.editor.toggle pin");
+        for (int i = 0; i < 3; i++) H.Console(admin, "news.editor.toggle schedule");
+        Check(H.Texts(admin).Contains("ON EVERY WIPE") && H.Texts(admin).Contains("SAVE FOR EVERY WIPE") && H.Texts(admin).Contains("A copy goes live after every map wipe. Fills in {seed} {size} {date} {server}."), "WHEN: ON EVERY WIPE");
+        H.Console(admin, "news.editor.save");
+        var template = H.AnnByTitle("Wipe {date}");
+        Check((bool)H.AGet(template, "Draft") && H.AGet(template, "Schedule").ToString() == "EveryWipe" && LastChat(admin) == "Saved: a copy goes live after every map wipe.", "saved as a template for every wipe");
+        Check(H.Texts(admin).Contains("NEXT WIPE") && H.Texts(admin).Contains("EVERY WIPE") && H.Texts(admin).Contains("2 SCHEDULED"), "News Management tags them NEXT WIPE / EVERY WIPE");
+        H.Console(admin, "news.close");
+        H.Console(null, "news.list");
+        Check(Sim.ConsoleReplies.Last().Contains("[NEXT WIPE]") && Sim.ConsoleReplies.Last().Contains("[EVERY WIPE]"), "news.list shows what waits for a wipe");
+
+        ConVar.Server.seed = 98765; ConVar.Server.worldsize = 3500; ConVar.Server.hostname = "Rusty Bay";
+        int wipeWeb = Sim.WebRequests.Count, wipeHooks = HooksNamed("OnNewsBroadcast");
+        H.Call("OnNewSave", "proceduralmap.3500.98765.272.sav");
+        Check(!(bool)H.AGet(nextWipe, "Draft") && (string)H.AGet(nextWipe, "Text") == $"Seed 98765, size 3500, on Rusty Bay. Wiped {today}.", "the map wipe publishes it, with the new map's values filled in");
+        var copy1 = H.AnnByTitle($"Wipe {today}");
+        Check(copy1 != null && !(bool)H.AGet(copy1, "Draft") && (string)H.AGet(copy1, "Text") == "Map size 3500, seed 98765." && (bool)H.AGet(copy1, "Pinned") && (string)H.AGet(copy1, "WipeTemplate") == H.Id(template),
+            "...a copy of the every-wipe template goes live too (pinned, like the template)");
+        Check((bool)H.AGet(template, "Draft") && H.AGet(template, "Schedule").ToString() == "EveryWipe" && (string)H.AGet(template, "Text") == "Map size {size}, seed {seed}.", "...the template stays as it is, for the next wipe");
+        Check(HooksNamed("OnNewsBroadcast") == wipeHooks + 2 && Sim.WebRequests.Count == wipeWeb + 2 && Sim.LogLines.Any(l => l.Contains("Map wipe: published 2 post(s)")) && ToastOpen(player),
+            "...both are announced (hook, Discord, toast) and the console says so");
+        H.Console(player, "news.close.notif"); H.Console(admin, "news.close.notif");
+        ConVar.Server.seed = 111;
+        H.Call("OnNewSave", "proceduralmap.3500.111.272.sav");
+        var copies = H.Announcements.Cast<object>().Where(a => (string)H.AGet(a, "WipeTemplate") == H.Id(template)).ToList();
+        Check(copies.Count == 2 && (bool)H.AGet(copies[0], "Pinned") && !(bool)H.AGet(copies[1], "Pinned") && ((string)H.AGet(copies[0], "Text")).Contains("seed 111"), "the next wipe adds a new copy and unpins the old one");
+        Check(H.Announcements.Cast<object>().Count(a => (string)H.AGet(a, "Title") == "Fresh wipe is live") == 1, "a post for the next wipe goes out once");
+        H.Console(player, "news.close.notif");
+        int beforePublish = H.Announcements.Count;
+        H.Console(admin, $"news.admin.publish {H.Id(template)} 0");
+        Check(H.Announcements.Count == beforePublish + 1 && (bool)H.AGet(template, "Draft") && LastChat(admin) == "A copy was published and sent to 2 online player(s). The template stays for the next wipe.", "PUBLISH on the template publishes a copy now and keeps the template");
+        H.Console(player, "news.close.notif"); H.Console(admin, "news.close");
+        int beforeWipeCommand = H.Announcements.Count;
+        H.Console(player, "news.wipe");
+        Check(H.Announcements.Count == beforeWipeCommand, "players can't run news.wipe");
+        H.Console(null, "news.wipe");
+        Check(Sim.ConsoleReplies.Last() == "Published 1 post(s) that were waiting for a wipe." && H.Announcements.Count == beforeWipeCommand + 1, "news.wipe does the same by hand (for a wipe the server did not notice)");
+        H.Console(null, $"news.delete {H.Id(template)}");
+        H.Console(null, "news.wipe");
+        Check(Sim.ConsoleReplies.Last() == "No drafts are waiting for a wipe.", "...and says so when nothing waits");
+        Post("Seed {seed} on {server}", "World size {size}");
+        Check(H.AnnByTitle("Seed 111 on Rusty Bay") != null && (string)H.AGet(H.AnnByTitle("Seed 111 on Rusty Bay"), "Text") == "World size 3500", "placeholders work in any post");
+        H.Console(player, "news.close.notif"); H.Console(admin, "news.close.notif");
+
+        const string wipeData = @"{ ""Announcements"": [
+            { ""Id"": ""tpl"", ""Title"": ""Wiped!"", ""Text"": ""Seed {seed}"", ""Timestamp"": 3000, ""Draft"": true, ""Schedule"": 3 },
+            { ""Id"": ""once"", ""Title"": ""New season"", ""Text"": ""Size {size}"", ""Timestamp"": 2000, ""Draft"": true, ""Schedule"": 2 },
+            { ""Id"": ""plain"", ""Title"": ""Plain draft"", ""Text"": ""x"", ""Timestamp"": 1000, ""Draft"": true } ] }";
+        Fresh(preBoot: () => { Sim.DataFiles[NewsJson] = wipeData; });
+        Check((bool)H.AGet(H.AnnByTitle("New season"), "Draft") && H.Announcements.Count == 3, "a normal restart publishes nothing");
+        Fresh(beforeLoad: p => H.Call("OnNewSave", "proceduralmap.4500.1337.272.sav"), preBoot: () => { Sim.DataFiles[NewsJson] = wipeData; });
+        Check(!(bool)H.AGet(H.AnnByTitle("New season"), "Draft") && (string)H.AGet(H.AnnByTitle("New season"), "Text") == "Size 4500" && (bool)H.AGet(H.AnnByTitle("Plain draft"), "Draft"),
+            "a restart on a new map (OnNewSave, then OnServerInitialized) publishes the post that waited for it");
+        Check(H.Announcements.Count == 4 && (string)H.AGet(Ann0, "Text") == "Seed 1337" && (string)H.AGet(Ann0, "WipeTemplate") == "tpl" && (bool)H.AGet(H.Announcements.Cast<object>().First(a => H.Id(a) == "tpl"), "Draft") && Sim.LogLines.Any(l => l.Contains("Map wipe: published 2 post(s)")),
+            "...and a copy of the template");
+
+        // ---------------------------------------------------------------
+        Section("Event reminders");
+        Fresh();
+        string raidId = (string)H.Call("API_CreateNews", new Dictionary<string, object> { ["title"] = "Raid night", ["countdownTo"] = DateTime.UtcNow.AddHours(2), ["countdownLabel"] = "Raid starts in", ["notify"] = false });
+        var raid = H.AnnByTitle("Raid night");
+        H.Console(player, $"news.view {raidId}");
+        Check(H.Texts(player).Contains("REMIND ME") && H.Commands(player).Contains($"news.remind {raidId}"), "a post with a countdown has a REMIND ME button");
+        H.Console(player, $"news.remind {raidId}");
+        Check(Set(raid, "RemindPlayers").Contains(player.userID) && H.Texts(player).Contains("✓ REMINDER SET") && !H.Texts(player).Contains("REMIND ME") && CuiWarnings().Count == 0, "clicking it sets the reminder; the button says so (swapped in place)");
+        Check(LastChat(player) == $"Reminder set: you get a message at {serverTime((long)H.AGet(raid, "CountdownTo") - 5 * TimeSpan.TicksPerMinute)} (server time).", "...and the player is told when (5 minutes before the start)");
+        Check(nextCheck() != null && Math.Abs(nextCheck().Delay - 3600f) < 0.01f, "the one timer now also waits for the reminder");
+        H.Console(player, $"news.remind {raidId}");
+        Check(Set(raid, "RemindPlayers").Contains(player.userID), "a second click straight away is ignored (cooldown)");
+        Sim.Advance(1.2);
+        H.Console(player, $"news.remind {raidId}");
+        Check(!Set(raid, "RemindPlayers").Contains(player.userID) && H.Texts(player).Contains("REMIND ME"), "clicking again later takes the reminder back");
+        Sim.Advance(1.2);
+        H.Console(player, $"news.remind {raidId}");
+        var quietOne = H.MakePlayer(76561198000000011, "Quiet");
+        H.Console(quietOne, "news.settings.toggle popups");
+        H.Console(quietOne, "news.confirm.close");
+        H.Console(quietOne, $"news.remind {raidId}");
+        var leaver = H.MakePlayer(76561198000000014, "Leaver");
+        H.Console(leaver, $"news.remind {raidId}");
+        H.Call("OnPlayerDisconnected", leaver, "bye");
+        BasePlayer.activePlayerList.Remove(leaver);
+        Check(Set(raid, "RemindPlayers").Count == 3 && !((Dictionary<ulong, float>)H.Get("remindCooldowns")).ContainsKey(leaver.userID), "three reminders set (one player left since)");
+        Sim.Advance(16);
+        Check(JObject.Parse(Stored(ActivityJson))["Posts"][raidId]["RemindPlayers"].Values<ulong>().Count() == 3, "reminders are kept with the delayed save (Activity.json)");
+        H.Console(player, "news.close");
+        H.ASet(raid, "CountdownTo", DateTime.UtcNow.Ticks + (5 * 60 + 10) * TimeSpan.TicksPerSecond);
+        H.Call("ScheduleNextCheck");   // the test moved the time by hand
+        Check(nextCheck().Delay > 8f && nextCheck().Delay <= 10f, "the timer is set for 5 minutes before the start");
+        H.ASet(raid, "CountdownTo", DateTime.UtcNow.Ticks + 5 * TimeSpan.TicksPerMinute - TimeSpan.TicksPerSecond);
+        int leaverChats = H.ChatOf(leaver).Count;
+        Sim.Advance(11);
+        Check(ToastOpen(player) && H.Texts(player).Any(t => t.StartsWith("REMINDER")) && H.Texts(player).Any(t => t.StartsWith("RAID STARTS IN 4M")), "on time: a REMINDER toast with the time left");
+        Check(LastChat(quietOne).StartsWith("Reminder: Raid night - RAID STARTS IN 4m") && !ToastOpen(quietOne), "a player with pop-ups off gets it in chat");
+        Check(H.ChatOf(leaver).Count == leaverChats && Set(raid, "RemindPlayers").Count == 0, "nobody offline is messaged, and every reminder is sent once (the list is emptied)");
+        H.Console(player, "news.close.notif");
+        H.Console(player, $"news.view {raidId}");
+        Check(!H.Texts(player).Contains("REMIND ME") && !H.Texts(player).Contains("✓ REMINDER SET"), "less than 5 minutes left: no button any more");
+        Sim.Advance(1.2);
+        H.Console(player, $"news.remind {raidId}");
+        Check(Set(raid, "RemindPlayers").Count == 0, "...and the command does nothing");
+        H.Console(player, "news.close");
+        Set(raid, "RemindPlayers").Add(player.userID);
+        H.ASet(raid, "CountdownTo", DateTime.UtcNow.Ticks - 2 * TimeSpan.TicksPerMinute);
+        int lateChats = H.ChatOf(player).Count;
+        H.Call("CheckScheduled");
+        Check(Set(raid, "RemindPlayers").Count == 0 && !ToastOpen(player) && H.ChatOf(player).Count == lateChats, "a reminder that is late (the event started while the server was down) is dropped, not sent");
+        H.ASet(raid, "CountdownTo", DateTime.UtcNow.Ticks + 2 * TimeSpan.TicksPerHour);
+        H.CfgSet("Reminders.Enabled", false);
+        H.Console(player, $"news.view {raidId}");
+        Check(!H.Texts(player).Contains("REMIND ME"), "Reminders.Enabled false: no button");
+        H.CfgSet("Reminders.Enabled", true);
+        Sim.Advance(1.2);
+        H.Console(player, $"news.remind {raidId}");
+        H.Console(admin, $"news.admin.edit {raidId}");
+        H.Console(admin, "news.editor.input cdtime ");
+        H.Console(admin, "news.editor.save");
+        Check(Set(raid, "RemindPlayers").Count == 0 && nextCheck() == null, "removing the countdown drops its reminders (and nothing is waited for)");
+
+        // ---------------------------------------------------------------
+        Section("Must-read posts");
+        Fresh();
+        H.Console(admin, "news.admin.create");
+        H.Console(admin, "news.editor.input title New server rules");
+        H.Console(admin, "news.editor.input text No raiding before 6pm.");
+        H.Console(admin, "news.editor.toggle mustread");
+        Check((bool)H.AGet(H.AGet(editorOf(admin), "Draft"), "MustRead") && H.Commands(admin).Contains("news.editor.toggle mustread"), "the editor has a MUST READ option");
+        H.Console(admin, "news.editor.save");
+        var rules = H.AnnByTitle("New server rules");
+        string rulesId = H.Id(rules);
+        Check((bool)H.AGet(rules, "MustRead") && ToastOpen(player) && H.Texts(player).Any(t => t.StartsWith("MUST READ")), "published: the toast says MUST READ");
+        H.Console(player, "news.close.notif");
+        H.Console(player, $"news.view {rulesId}");
+        Check(H.Texts(player).Contains("MUST READ") && H.Texts(player).Contains("I HAVE READ THIS") && H.Commands(player).Contains($"news.ack {rulesId}"), "the popup has a MUST READ tag and an I HAVE READ THIS button");
+        H.Console(player, "news.close");
+        H.Chat(player, "news");
+        Check(H.Texts(player).Contains("MUST READ") && H.Texts(player).Count(t => t == "NEW") == 0, "the archive marks it MUST READ (instead of NEW) until the player confirms");
+        H.Console(player, $"news.view {rulesId} archive");
+        Check(H.Commands(player).Contains($"news.ack {rulesId} archive"), "opened from the archive, the button remembers where it came from");
+        int readHooks = HooksNamed("OnNewsRead"), confirmHooks = HooksNamed("OnNewsConfirmed");
+        H.Console(noperm, $"news.ack {rulesId}");
+        Check(Set(rules, "ConfirmedPlayers").Count == 0, "no confirmation without permission");
+        H.Console(player, $"news.ack {rulesId} archive");
+        Check(Set(rules, "ConfirmedPlayers").Contains(player.userID) && Set(rules, "ReadByPlayers").Contains(player.userID), "I HAVE READ THIS records the confirmation (and counts as read)");
+        var confirmData = (Dictionary<string, object>)Sim.Hooks.Last(h => h.Key == "OnNewsConfirmed").Value[1];
+        Check(HooksNamed("OnNewsConfirmed") == confirmHooks + 1 && HooksNamed("OnNewsRead") == readHooks + 1 && (bool)confirmData["mustRead"] && (int)confirmData["confirmations"] == 1, "OnNewsConfirmed fires with the post (and OnNewsRead, the first time)");
+        Check(H.Texts(player).Contains("< BACK TO ARCHIVE") && !H.Texts(player).Contains("I HAVE READ THIS") && H.Commands(player).Contains("news.page 0") && CuiWarnings().Count == 0, "the button turns into BACK TO ARCHIVE in place");
+        H.Console(player, $"news.ack {rulesId}");
+        Check(HooksNamed("OnNewsConfirmed") == confirmHooks + 1, "confirming twice counts once");
+        H.Console(player, "news.close");
+        H.Chat(admin, "news", "admin");
+        Check(H.Texts(admin).Contains("MUST READ") && H.Texts(admin).Any(t => t.Contains("1 CONFIRMED")), "News Management tags it MUST READ and shows how many confirmed");
+        H.Console(admin, "news.close");
+        H.Console(null, "news.list");
+        Check(Sim.ConsoleReplies.Last().Contains("[MUST READ]") && Sim.ConsoleReplies.Last().Contains("1 confirmed"), "news.list too");
+        Post("Shop sale");
+        H.Console(player, "news.close.notif"); H.Console(admin, "news.close.notif");
+        var newbie = H.MakePlayer(76561198000000012, "Newbie");
+        H.Call("OnPlayerSleepEnded", newbie);
+        Sim.Advance(2.5);
+        Check(UiOpen(newbie) && H.Texts(newbie).Contains("NEW SERVER RULES") && H.Texts(newbie).Contains("I HAVE READ THIS"), "joining: the must-read post opens first, before the newest post");
+        Sim.Advance(30);
+        Check(UiOpen(newbie) && !H.HasElement(newbie, "NewsBroadcasterUI.AutoClose"), "...and does not close by itself");
+        H.Console(newbie, "news.close");
+        H.Call("OnPlayerSleepEnded", newbie);
+        Sim.Advance(2.5);
+        Check(!UiOpen(newbie), "once per connection: respawning does not open it again");
+        H.Call("OnPlayerDisconnected", newbie, "bye");
+        Check(!((HashSet<ulong>)H.Get("mustReadShown")).Contains(newbie.userID), "leaving clears that");
+        H.Call("OnPlayerSleepEnded", newbie);
+        Sim.Advance(2.5);
+        Check(UiOpen(newbie) && H.Texts(newbie).Contains("NEW SERVER RULES"), "next visit: it opens again, still not confirmed");
+        H.Console(newbie, $"news.ack {rulesId}");
+        Check(H.Texts(newbie).Contains("VIEW ARCHIVE"), "...confirmed from the join pop-up, the button becomes VIEW ARCHIVE");
+        H.Console(newbie, "news.close");
+        H.Call("OnPlayerDisconnected", newbie, "bye");
+        H.Call("OnPlayerSleepEnded", newbie);
+        Sim.Advance(2.5);
+        Check(!UiOpen(newbie), "once confirmed it does not open again");
+        int mustReadLookups = Oxide.Core.Libraries.Permission.Lookups;
+        for (int i = 0; i < 50; i++) H.Call("OnPlayerSleepEnded", newbie);
+        Check(Oxide.Core.Libraries.Permission.Lookups == mustReadLookups, "respawning after confirming costs no permission lookup");
+        H.CfgSet("General.ShowNewsOnConnect", false);
+        var other = H.MakePlayer(76561198000000013, "Other");
+        H.Console(other, "news.settings.toggle join");
+        H.Console(other, "news.confirm.close");
+        H.Call("OnPlayerSleepEnded", other);
+        Sim.Advance(2.5);
+        Check(UiOpen(other) && H.Texts(other).Contains("NEW SERVER RULES"), "with the join pop-up turned off (server and player), a must-read post still opens");
+        H.Console(other, "news.close");
+        H.Console(other, "news.markread");
+        Check(!Set(rules, "ConfirmedPlayers").Contains(other.userID), "MARK ALL READ does not confirm it");
+        Sim.Permission.CreateGroup("vip", "VIP", 0);
+        H.Call("API_CreateNews", new Dictionary<string, object> { ["title"] = "VIP rules", ["group"] = "vip", ["mustRead"] = true, ["notify"] = false });
+        var outsider = H.MakePlayer(76561198000000015, "Outsider");
+        H.Console(outsider, $"news.ack {rulesId}");
+        H.Call("OnPlayerSleepEnded", outsider);
+        Sim.Advance(2.5);
+        Check(!UiOpen(outsider) && (bool)H.AGet(H.AnnByTitle("VIP rules"), "MustRead"), "a must-read post for a group is not shown to others");
+        H.Console(admin, $"news.admin.copy {rulesId}");
+        Check((bool)H.AGet(H.AGet(editorOf(admin), "Draft"), "MustRead"), "COPY keeps MUST READ");
+        H.Console(admin, "news.editor.cancel");
+        H.Console(admin, "news.close");
+        var rulesData = (Dictionary<string, object>)H.Call("API_GetNews", rulesId);
+        Check((bool)rulesData["mustRead"] && (int)rulesData["confirmations"] == 3 && (string)rulesData["schedule"] == "none" && !(bool)rulesData["draft"] && (int)rulesData["reminders"] == 0 && (long)rulesData["publishAt"] == 0,
+            "the hook payload has mustRead, confirmations, reminders, draft, schedule and publishAt");
+        SaveEverything();
+        string mustNews = Stored(NewsJson), mustActivity = Stored(ActivityJson);
+        Fresh(preBoot: () => { Sim.DataFiles[NewsJson] = mustNews; Sim.DataFiles[ActivityJson] = mustActivity; });
+        Check(Set(H.AnnByTitle("New server rules"), "ConfirmedPlayers").Count == 3 && !Stored(NewsJson).Contains("ConfirmedPlayers"), "confirmations are kept in Activity.json (not in News.json) and read back");
+
+        // ---------------------------------------------------------------
+        Section("Poll vote rewards");
+        Fresh();
+        H.Console(null, "news.poll \"Next event\" \"Vote now\" \"Raid|Race\"");
+        var votePoll = Ann0;
+        H.Console(player, "news.close.notif");
+        H.Console(player, $"news.vote {H.Id(votePoll)} 0");
+        Check(player.inventory.given.Count == 0 && Set(votePoll, "VoteRewardedPlayers").Count == 0, "off by default");
+        H.CfgSet("Rewards.EnableVoteReward", true);
+        H.Console(admin, "news.close.notif");
+        H.Console(admin, $"news.vote {H.Id(votePoll)} 1");
+        Check(admin.inventory.given.Count(i => i.info.shortname == "scrap" && i.amount == 5) == 1 && Set(votePoll, "VoteRewardedPlayers").Contains(admin.userID), "EnableVoteReward: voting pays the vote reward");
+        Check(H.ChatOf(admin).Any(m => m.StartsWith("Thanks for voting! Reward: 5× Scrap")), "...with a chat line");
+        Sim.Advance(1);
+        H.Console(admin, $"news.vote {H.Id(votePoll)} 0");
+        Check(admin.inventory.given.Count == 1, "changing the vote does not pay again");
+        Sim.Advance(1);
+        H.Console(player, $"news.vote {H.Id(votePoll)} 1");
+        Check(player.inventory.given.Count == 0, "a player who had voted before it was turned on is not paid for changing the vote");
+        Sim.Advance(16);
+        Check(JObject.Parse(Stored(ActivityJson))["Posts"][H.Id(votePoll)]["VoteRewardedPlayers"].Values<ulong>().Contains(admin.userID.Get()), "who was paid is saved (Activity.json), so a reload can't pay twice");
+        string voteNews = Stored(NewsJson), voteActivity = Stored(ActivityJson);
+        Fresh(preBoot: () => { Sim.DataFiles[NewsJson] = voteNews; Sim.DataFiles[ActivityJson] = voteActivity; });
+        Check(Set(Ann0, "VoteRewardedPlayers").Contains(admin.userID) && !Stored(NewsJson).Contains("VoteRewardedPlayers"), "...and read back");
+        H.CfgSet("Rewards.EnableVoteReward", true);
+        var voteItems = (System.Collections.IList)H.AGet(H.CfgPath("Rewards.VoteRewards"), "Items");
+        H.ASet(voteItems[0], "Shortname", "no.such.item");
+        var noshop = H.MakePlayer(76561198000000016, "Noshop");
+        H.Console(noshop, $"news.vote {H.Id(Ann0)} 0");
+        Sim.Advance(1);
+        H.Console(player, "news.close.notif");
+        H.Console(player, $"news.vote {H.Id(Ann0)} 0");
+        Check(((Dictionary<ulong, int>)H.AGet(Ann0, "PollVotes")).ContainsKey(noshop.userID) && !Set(Ann0, "VoteRewardedPlayers").Contains(noshop.userID) && noshop.inventory.given.Count == 0
+            && Sim.LogLines.Count(l => l.StartsWith("WARN") && l.Contains("no.such.item")) == 1,
+            "a reward that can't be paid: the vote counts, nothing is paid or marked as paid, one console warning");
+
+        // ---------------------------------------------------------------
         Section("In-game test helper (tools/ingame-test/NewsBroadcasterTest.cs)");
         Fresh();
         var helper = new Oxide.Plugins.NewsBroadcasterTest();
@@ -1889,6 +2277,9 @@ static class Tests
             H.Console(null, "news.poll \"Stock poll\" \"x\" \"A|B|C\" Update");
             H.Call("API_CreateNews", new Dictionary<string, object> { ["title"] = "Stock countdown", ["countdownTo"] = DateTime.UtcNow.Ticks + TimeSpan.TicksPerHour, ["expireDays"] = 1, ["group"] = "vip", ["pinned"] = true });
             H.Call("API_CreateNews", new Dictionary<string, object> { ["title"] = "Stock draft", ["draft"] = true });
+            H.Call("API_CreateNews", new Dictionary<string, object> { ["title"] = "Stock rules", ["mustRead"] = true, ["countdownTo"] = DateTime.UtcNow.Ticks + 2 * TimeSpan.TicksPerHour, ["notify"] = false });
+            H.Call("API_CreateNews", new Dictionary<string, object> { ["title"] = "Stock scheduled", ["publishAt"] = DateTime.UtcNow.AddHours(2) });
+            H.Call("API_CreateNews", new Dictionary<string, object> { ["title"] = "Stock wipe {seed}", ["onWipe"] = "every", ["pinned"] = true });
         };
         var commandNames = H.ConsoleCommands();
         string longText = new string('x', 5000);
@@ -1898,6 +2289,7 @@ static class Tests
             () => H.Id(H.Ann(0)), () => H.Id(H.Ann(0)) + " -5", () => H.Id(H.Ann(0)) + " 99999", () => H.Id(H.Ann(H.Announcements.Count - 1)) + " archive",
             () => "title <color=red>rich</color> {0} %TIME_LEFT% \\n", () => "text " + longText, () => "poll1 A", () => "poll9 A", () => "cdtime 2d 4h", () => "cdtime never",
             () => "image not-a-link", () => "image https://img.example/a.png", () => "polls", () => "event", () => "reset", () => "sound", () => "audience", () => "expire", () => "polltimer", () => "poll", () => "pollclosed",
+            () => "schedule", () => "mustread", () => "schedule 2h", () => "schedule nope", () => "schedule 99999d",
             () => "\"Title\" \"-\" \"Body\" Event", () => "\"Title\" \"Body\" \"A|B\"", () => "\"Title\" \"Body\" \"|\"", () => "Ocean 0", () => "Survivor", () => "Survivor 0", () => "Nobody 5"
         };
         int ran = 0;
@@ -1942,7 +2334,7 @@ static class Tests
             ("Notification.Duration 0", () => H.CfgSet("Notification.Duration", 0)),
             ("Notification.Duration -3", () => H.CfgSet("Notification.Duration", -3)),
             ("ReadDelaySeconds -5 with rewards", () => { H.CfgSet("Rewards.ReadDelaySeconds", -5); H.CfgSet("Rewards.EnableReadReward", true); H.CfgSet("Rewards.EnableLikeReward", true); }),
-            ("reward bundles null", () => { H.CfgSet("Rewards.ReadRewards", null); H.CfgSet("Rewards.LikeRewards", null); H.CfgSet("Rewards.EnableReadReward", true); H.CfgSet("Rewards.EnableLikeReward", true); }),
+            ("reward bundles null", () => { H.CfgSet("Rewards.ReadRewards", null); H.CfgSet("Rewards.LikeRewards", null); H.CfgSet("Rewards.VoteRewards", null); H.CfgSet("Rewards.EnableReadReward", true); H.CfgSet("Rewards.EnableLikeReward", true); H.CfgSet("Rewards.EnableVoteReward", true); }),
             ("reward item that does not exist", () => { ((System.Collections.IList)H.AGet(H.CfgPath("Rewards.ReadRewards"), "Items")).Clear(); H.ASet(H.CfgPath("Rewards.ReadRewards"), "Items", null); H.CfgSet("Rewards.EnableReadReward", true); }),
             ("reward labels null", () => { H.CfgSet("Rewards.PointsLabel", null); H.CfgSet("Rewards.CurrencyLabel", null); H.CfgSet("Rewards.EnableReadReward", true); }),
             ("ServerName null", () => H.CfgSet("General.ServerName", null)),
@@ -1956,6 +2348,9 @@ static class Tests
             ("Discord on with empty names", () => { H.CfgSet("Discord.Enabled", true); H.CfgSet("Discord.WebhookUrl", "https://discord.com/api/webhooks/1/x"); H.CfgSet("Discord.BotName", null); H.CfgSet("Discord.AvatarUrl", null); H.CfgSet("Discord.RoleMention", null); }),
             ("Notify plugin wanted but not installed", () => H.CfgSet("Notification.UseNotifyPlugin", true)),
             ("view permission not required", () => H.CfgSet("General.RequireViewPermission", false)),
+            ("Reminders.MinutesBefore -5", () => H.CfgSet("Reminders.MinutesBefore", -5)),
+            ("Reminders.MinutesBefore 100000", () => H.CfgSet("Reminders.MinutesBefore", 100000)),
+            ("Reminders.MinutesBefore int.MaxValue", () => H.CfgSet("Reminders.MinutesBefore", int.MaxValue)),
         };
         foreach (var silly in sillyConfigs)
         {
@@ -1968,6 +2363,10 @@ static class Tests
                 Post("Tour picture", "body text\\nsecond line", "Event", "https://img.example/tour.png");
                 H.Console(null, "news.poll \"Tour poll\" \"x\" \"A|B|C\" Update");
                 H.Call("API_CreateNews", new Dictionary<string, object> { ["title"] = "Tour countdown", ["countdownTo"] = DateTime.UtcNow.Ticks + TimeSpan.TicksPerHour, ["expireDays"] = 1, ["pollOptions"] = new[] { "Y", "N" }, ["pollHours"] = 1, ["pinned"] = true });
+                H.Call("API_CreateNews", new Dictionary<string, object> { ["title"] = "Tour rules", ["mustRead"] = true, ["countdownTo"] = DateTime.UtcNow.Ticks + 2 * TimeSpan.TicksPerHour, ["group"] = "vip" });
+                H.Call("API_CreateNews", new Dictionary<string, object> { ["title"] = "Tour scheduled", ["publishAt"] = DateTime.UtcNow.AddHours(1), ["mustRead"] = true });
+                H.Call("API_CreateNews", new Dictionary<string, object> { ["title"] = "Tour wipe {seed} {size}", ["onWipe"] = "every", ["pinned"] = true, ["countdownTo"] = DateTime.UtcNow.Ticks + TimeSpan.TicksPerHour });
+                H.Call("API_CreateNews", new Dictionary<string, object> { ["title"] = "Tour next wipe", ["onWipe"] = "next", ["pollOptions"] = new[] { "Y", "N" } });
                 for (int i = 0; i < 4; i++) Post("Tour filler " + i, "x");
                 Sim.Advance(1);
                 var joiner2 = H.MakePlayer(76561198000000777, "Joiner");
@@ -1984,6 +2383,8 @@ static class Tests
                         H.Console(who, $"news.like {H.Id(post)}");
                         H.Console(who, $"news.vote {H.Id(post)} 1");
                         H.Console(who, $"news.countdown {H.Id(post)}");
+                        H.Console(who, $"news.remind {H.Id(post)}");
+                        H.Console(who, $"news.ack {H.Id(post)} archive");
                         Sim.Advance(7);
                     }
                     H.Chat(who, "news", "latest"); H.Chat(who, "news", "read"); H.Chat(who, "news", "help"); H.Chat(who, "news", "settings");
@@ -1993,8 +2394,13 @@ static class Tests
                 foreach (string line in new[] { "news.admin.page 1", "news.admin.page -2", "news.admin.filter polls", "news.admin.sort", "news.admin.sort", "news.admin.sort", "news.admin.search tour", "news.admin.filter reset", "news.admin.selectpage 0", "news.admin.bulkpin 1 0", "news.admin.bulkdelconfirm 0", "news.confirm.close", "news.admin.clearsel 0", "news.admin.themes", "news.admin.themes 5", "news.admin.settheme Ocean 0", "news.admin.page 0" })
                 { H.Console(admin, line); Sim.Advance(0.5); }
                 H.Console(admin, "news.admin.create");
-                foreach (string line in new[] { "news.editor.input title Written in the tour", "news.editor.input text Some body", "news.editor.input image https://img.example/e.png", "news.editor.toggle poll", "news.editor.input poll1 One", "news.editor.input poll2 Two", "news.editor.toggle polltimer", "news.editor.toggle expire", "news.editor.toggle audience", "news.editor.toggle pin", "news.editor.input cdtime 2h", "news.editor.settype Alert", "news.editor.preview", "news.editor.back", "news.editor.savedraft" })
+                foreach (string line in new[] { "news.editor.input title Written in the tour", "news.editor.input text Some body {seed}", "news.editor.input image https://img.example/e.png", "news.editor.toggle poll", "news.editor.input poll1 One", "news.editor.input poll2 Two", "news.editor.toggle polltimer", "news.editor.toggle expire", "news.editor.toggle audience", "news.editor.toggle pin", "news.editor.input cdtime 2h", "news.editor.settype Alert", "news.editor.toggle mustread", "news.editor.toggle schedule", "news.editor.input schedule 2h", "news.editor.preview", "news.editor.back", "news.editor.toggle schedule", "news.editor.preview", "news.editor.back", "news.editor.toggle schedule", "news.editor.toggle schedule", "news.editor.savedraft" })
                     H.Console(admin, line);
+                H.Console(admin, "news.admin.create");
+                foreach (string line in new[] { "news.editor.input title Scheduled in the tour", "news.editor.toggle schedule", "news.editor.input schedule 1h", "news.editor.save", "news.admin.create", "news.editor.input title Every wipe in the tour", "news.editor.toggle schedule", "news.editor.toggle schedule", "news.editor.toggle schedule", "news.editor.save" })
+                    H.Console(admin, line);
+                var tourTemplate = H.AnnByTitle("Every wipe in the tour");
+                if (tourTemplate != null) H.Console(admin, $"news.admin.publish {H.Id(tourTemplate)} 0");
                 var tourDraft = H.AnnByTitle("Written in the tour");
                 if (tourDraft != null)
                 {
@@ -2008,7 +2414,12 @@ static class Tests
                     H.Console(admin, $"news.admin.del {H.Id(H.Ann(0))} 0");
                 }
                 H.Console(null, "news.list"); H.Console(null, "news.trigger Survivor"); H.Console(null, "news.resend 0"); H.Console(null, "news.delete 0");
-                foreach (var post in H.Announcements.Cast<object>()) { H.ASet(post, "ExpiresAt", DateTime.UtcNow.Ticks - 1); H.ASet(post, "PollEndsAt", DateTime.UtcNow.Ticks - 1); }
+                H.Call("OnNewSave", "tour.sav");
+                H.Console(null, "news.wipe");
+                foreach (var post in H.Announcements.Cast<object>()) { H.ASet(post, "CountdownTo", DateTime.UtcNow.Ticks + 4 * TimeSpan.TicksPerMinute); Set(post, "RemindPlayers").Add(player.userID); }
+                H.Call("CheckScheduled");
+                Sim.Advance(1);
+                foreach (var post in H.Announcements.Cast<object>()) { H.ASet(post, "ExpiresAt", DateTime.UtcNow.Ticks - 1); H.ASet(post, "PollEndsAt", DateTime.UtcNow.Ticks - 1); H.ASet(post, "PublishAt", DateTime.UtcNow.Ticks - 1); }
                 H.Call("ScheduleNextCheck");
                 Sim.Advance(30);
                 H.Call("OnServerSave");

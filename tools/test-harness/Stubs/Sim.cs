@@ -223,6 +223,7 @@ namespace HarnessRuntime
             CommunityEntity.ServerInstance = new CommunityEntity();
             CommunityEntity.ServerInstance.net.ID = new NetworkableId(1234567);
             DataWrites = 0; ConfigWrites = 0;
+            ConVar.Server.hostname = "My Untitled Rust Server"; ConVar.Server.seed = 1337; ConVar.Server.worldsize = 4500;
         }
     }
 }

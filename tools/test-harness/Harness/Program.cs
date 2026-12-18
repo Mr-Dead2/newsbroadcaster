@@ -383,7 +383,7 @@ static class Bench
         Measure("archive page with a search", 2000, () => showHistory.Invoke(H.P, new object[] { player, 0 }));
         H.Console(player, "news.search.clear");
         Measure("popup (ShowPopup)", 2000, () => showPopup.Invoke(H.P, new object[] { player, newest, direct, false }));
-        Measure("toast (BuildToast, once per language)", 2000, () => buildToast.Invoke(H.P, new object[] { player, newest, "Title", "NewsNotificationUI.1" }));
+        Measure("toast (BuildToast, once per language)", 2000, () => buildToast.Invoke(H.P, new object[] { player, newest, "Title", "NewsNotificationUI.1", false }));
         Measure("News Management (ShowAdminList)", 1000, () => showAdmin.Invoke(H.P, new object[] { admin, 0 }));
         H.Console(admin, "news.admin.create");
         var showEditor = H.T.GetMethod("ShowEditor", All);
