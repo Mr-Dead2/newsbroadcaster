@@ -93,6 +93,7 @@ static class Tests
         Fresh();
         var cfg = JObject.Parse(Sim.ConfigFiles["config:NewsBroadcaster"]);
         Check(cfg["Themes"].Count() == 6, "default config has 6 themes");
+        Check(cfg["Themes"].Children<JProperty>().All(t => t.Value["HeaderBg"] == null && t.Value["ButtonSecondary"] == null && t.Value["ContentBg"] != null), "themes only hold colours the UI draws (no HeaderBg / ButtonSecondary)");
         Check(cfg["General"]["RequireViewPermission"] != null && cfg["General"]["PopupImageFrame"]?.ToString() == "Tall", "new options are written to config");
         Check(Sim.Permission.PermissionExists("newsbroadcaster.admin") && Sim.Permission.PermissionExists("newsbroadcaster.view"), "permissions registered");
         Check(AllDataFiles.All(Sim.DataFiles.ContainsKey) && !Sim.DataFiles.ContainsKey("NewsBroadcaster_Data"), "the four data files are created in oxide/data/NewsBroadcaster/");
@@ -114,6 +115,8 @@ static class Tests
         Check((string)cfg["General"]["ServerName"] == "MY SERVER" && (int)cfg["General"]["AutoCloseSeconds"] == 20 && (int)cfg["General"]["AnnouncementsPerPage"] == 4, "values in the file are kept");
         Check(cfg["Rewards"]["ReadRewards"]["Items"].Count() == 1 && cfg["Rewards"]["ReadRewards"]["Items"][0]["Shortname"]?.ToString() == "wood", "reward items are read as written (no doubling on load and save)");
         Check(cfg["General"]["MaxStoredAnnouncements"] != null && cfg["Discord"]["AvatarUrl"] != null && cfg["Polls"] != null, "options the file did not have are written with their defaults");
+        Check(cfg["Themes"]["Ocean"]["HeaderBg"] == null && cfg["Themes"]["Ocean"]["ButtonSecondary"] == null && (string)cfg["Themes"]["Ocean"]["ContentBg"] == "0.08 0.13 0.17 0.55" && !Sim.LogLines.Any(l => l.StartsWith("ERR")),
+            "a theme that still lists HeaderBg / ButtonSecondary loads without an error, and the two are left out when the file is written");
         const string brokenConfig = @"{ ""General"": { ""ServerName"": ""MY SERVER"", }, oops";
         Fresh(preBoot: () => { Sim.ConfigFiles["config:NewsBroadcaster"] = brokenConfig; });
         Check(Sim.ConfigFiles["config:NewsBroadcaster"] == brokenConfig, "a config file that can't be read is left alone, so the typo can be fixed");
@@ -421,6 +424,17 @@ static class Tests
         H.Console(admin, "news.admin.settheme \"ocean\" 0");
         Check((string)H.AGet(H.Config, "SelectedTheme") == "Ocean" && JObject.Parse(Sim.ConfigFiles["config:NewsBroadcaster"])["SelectedTheme"].ToString() == "Ocean", "theme set (case-insensitive) and saved");
         Check(LastChat(admin) == "Theme set to: Ocean", "theme chat confirmation");
+        {
+            var live = H.Live(admin).ToList();
+            string Comp(JObject e, string type, string key) => e["components"].Children<JObject>().Where(c => (string)c["type"] == type).Select(c => (string)c[key]).FirstOrDefault();
+            string oceanCard = (string)live.First(e => Comp(e, "UnityEngine.UI.Text", "text") == "OCEAN")["parent"];
+            var inCard = live.Where(e => (string)e["parent"] == oceanCard).Select(e => (string)e["name"]).ToHashSet();
+            var swatches = live.Where(e => inCard.Contains((string)e["parent"]) && Comp(e, "UnityEngine.UI.Text", "text") == null && Comp(e, "UnityEngine.UI.Image", "color") != null)
+                .Select(e => Comp(e, "UnityEngine.UI.Image", "color")).ToList();
+            var ocean = ((System.Collections.IDictionary)H.AGet(H.Config, "Themes"))["Ocean"];
+            var drawn = new[] { "PanelBg", "ContentBg", "ButtonPrimary", "TextTitle", "TextNormal", "TextMuted" }.Select(f => (string)H.Call("Opaque", (string)H.AGet(ocean, f))).ToList();
+            Check(swatches.SequenceEqual(drawn), "a theme card shows the six colours the UI draws: panel, cards, accent, title, text, muted");
+        }
         var themes = (System.Collections.IDictionary)H.AGet(H.Config, "Themes");
         var themeType = H.AGet(H.Config, "Colors").GetType();
         for (int i = 0; i < 6; i++) themes["Custom " + i] = Activator.CreateInstance(themeType, true);
@@ -868,6 +882,20 @@ static class Tests
         H.CfgSet("Discord.PostGroupOnlyPosts", true);
         H.Call("SendToDiscord", vip);
         Check(Sim.WebRequests.Count == webBefore + 1, "Discord.PostGroupOnlyPosts sends them after all");
+        Sim.Permission.CreateGroup("builders", "Builders", 0);
+        H.Console(admin, "news.admin.create");
+        object AdminDraft() => H.AGet(((System.Collections.IDictionary)H.Get("editors"))[(ulong)admin.userID], "Draft");
+        var audiences = new List<string>();
+        for (int i = 0; i < 4; i++)
+        {
+            H.Console(admin, "news.editor.toggle audience");
+            audiences.Add((string)H.AGet(AdminDraft(), "Group"));
+        }
+        Check(string.Join(",", audiences) == "admin,builders,vip,", "audience goes through the groups in alphabetical order, then back to everyone");
+        H.ASet(AdminDraft(), "Group", "deleted-group");
+        H.Console(admin, "news.editor.toggle audience");
+        Check((string)H.AGet(AdminDraft(), "Group") == "", "a group that no longer exists goes back to everyone");
+        H.Console(admin, "news.editor.cancel");
 
         // ---------------------------------------------------------------
         Section("Auto-delete");
@@ -2005,6 +2033,22 @@ static class Tests
         Check(Facepunch.Pool.Outstanding == 0, $"every pooled list was given back ({Facepunch.Pool.Outstanding} outstanding)");
         string pluginSource = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "NewsBroadcaster.cs"));
         Check(!pluginSource.Contains("System.Linq") && !pluginSource.Contains(".ToList()"), "the plugin does not use LINQ");
+        var colourNames = H.AGet(H.Config, "Colors").GetType().GetProperties().Select(p => p.Name).ToList();
+        var undrawn = colourNames.Where(n => !System.Text.RegularExpressions.Regex.IsMatch(pluginSource, $@"\b(c|Colors)\.{n}\b")).ToList();
+        Check(colourNames.Count >= 6 && undrawn.Count == 0, "every theme colour is drawn by a screen, not only shown as a swatch" + (undrawn.Count > 0 ? ": " + string.Join(", ", undrawn) : ""));
+        var members = System.Text.RegularExpressions.Regex.Matches(pluginSource, @"^        (?:private|public|protected|internal)[^\n=;]*?\b(\w+)\s*\(([^\n]*)\)\s*$", System.Text.RegularExpressions.RegexOptions.Multiline);
+        var lookedAt = new List<string>();
+        var throwaway = new List<string>();
+        for (int i = 0; i < members.Count; i++)
+        {
+            string name = members[i].Groups[1].Value;
+            if (!name.StartsWith("Show") && !members[i].Groups[2].Value.Contains("Ui container") && name is not ("SplitCommandLine" or "CmdNewsShow" or "CmdNewsPoll" or "CmdEditorToggle")) continue;
+            lookedAt.Add(name);
+            int end = i + 1 < members.Count ? members[i + 1].Index : pluginSource.Length;
+            if (System.Text.RegularExpressions.Regex.IsMatch(pluginSource.Substring(members[i].Index, end - members[i].Index), @"new (List|Dictionary|HashSet)<")) throwaway.Add(name);
+        }
+        Check(lookedAt.Count > 40 && lookedAt.Contains("ShowEditor") && throwaway.Count == 0,
+            $"no throwaway lists in drawing code ({lookedAt.Count} methods), the editor toggles or news.show / news.poll: they come from the pool" + (throwaway.Count > 0 ? ": " + string.Join(", ", throwaway) : ""));
 
         Console.WriteLine($"\n{pass} passed, {fail} failed");
         foreach (var f in failures) Console.WriteLine("  - " + f);

@@ -62,7 +62,7 @@ Requires **Oxide (uMod)**. Other plugins are only needed for the features that u
 - **Redraw cooldown.** Page, filter, search and sort clicks redraw a screen at most once every 0.4 seconds per player. No click is lost: what was clicked in between is drawn together when the cooldown ends.
 - **Batched saves.** Likes, reads, votes and paid rewards are written together, 15 seconds after the first change and on every server save, however many players click.
 - **No idle timer.** One timer waits for the next auto-delete or poll closing; when nothing is scheduled, no timer runs.
-- **No LINQ, pooled lists.** Lists built for a screen come from the game's pool and go back to it; the pinned-first order is kept instead of being sorted for every draw.
+- **No LINQ, pooled lists.** Lists built for a screen or a command come from the game's pool and go back to it; the pinned-first order is kept instead of being sorted for every draw.
 - **One toast for everyone.** A broadcast builds the toast once per language and sends the same data to every player, instead of building it again for each of them.
 - **Lean UI data.** Labels and other parts nobody refers to are sent without a name, the rest gets a short one. A screen is about 12% smaller on the wire than with Oxide's default 32-character names.
 - **In-place updates in one message.** A like, a vote, a countdown that runs out and the editor's counters replace their part of the screen in a single message.
@@ -104,6 +104,8 @@ Requires **Oxide (uMod)**. Other plugins are only needed for the features that u
 
 ### Config options added since the earlier builds
 `UnreadReminderOnConnect`, `RequireViewPermission`, `StripLinksFromBody`, `PopupImageFrame` (`Tall` / `Wide`), `ArchiveThumbnails`, `RoundedCorners`, `Notification.Position` (now six positions), `Notification.OffsetX` / `OffsetY`, `Discord.AvatarUrl`, `Discord.PostGroupOnlyPosts`, `Discord.PostPollResults`, `Polls.AllowVoteChange`, `Polls.ShowResultsBeforeVoting`, `Polls.AnnounceResults`. All are added to your config with their defaults on first load.
+
+The theme colours `HeaderBg` and `ButtonSecondary` are gone: the header bars and filled secondary buttons that used them were replaced by the flat design, so changing them did nothing. A config that still has them loads as before, and they are left out the next time the config is saved.
 
 ---
 
@@ -375,7 +377,18 @@ Each bundle can combine **Items** (any shortname, optional `SkinId`), **Points**
 
 ### Theme colours
 
-Each theme has these `"R G B A"` (0–1) fields: `PanelBg`, `HeaderBg`, `ContentBg`, `ButtonPrimary`, `ButtonSecondary`, `TextTitle`, `TextNormal`, `TextMuted`. Add your own themes to the `Themes` list; the picker pages through them 8 at a time.
+Each theme has these `"R G B A"` (0–1) fields:
+
+| Key | Colours |
+|---|---|
+| `PanelBg` | The popup, the archive and the news settings window |
+| `ContentBg` | The post cards in the archive |
+| `ButtonPrimary` | The accent: main buttons, selected chips and toggles, poll bars, countdowns |
+| `TextTitle` | Titles and headings |
+| `TextNormal` | Body text and button labels |
+| `TextMuted` | Dates, hints and other quiet text |
+
+The theme picker shows these six as swatches. Add your own themes to the `Themes` list; the picker pages through them 8 at a time. A theme that still has `HeaderBg` or `ButtonSecondary` (from an earlier version) loads fine: nothing drew them, and they are left out of the file the next time the plugin saves its config.
 
 ---
 

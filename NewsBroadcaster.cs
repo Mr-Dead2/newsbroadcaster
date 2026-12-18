@@ -123,6 +123,9 @@ namespace Oxide.Plugins
         private const float PopupHeightUnits = 468f;
         private const float EditorWidthUnits = 947.2f;
         private const float EditorHeightUnits = 576f;
+        private const float EditorSideLeft = 0.65f;
+        private const float EditorSideMiddle = 0.8075f;
+        private const float EditorSideRight = 0.965f;
         private const float ArchiveWidthUnits = 896f;
         private const float AdminWidthUnits = 947.2f;
         private const float AdminHeightUnits = 619.2f;
@@ -457,10 +460,8 @@ namespace Oxide.Plugins
         class UIColors
         {
             public string PanelBg { get; set; } = "0.07 0.08 0.10 0.97";
-            public string HeaderBg { get; set; } = "0.04 0.05 0.06 0.55";
             public string ContentBg { get; set; } = "0.13 0.14 0.16 0.55";
             public string ButtonPrimary { get; set; } = "0.36 0.71 1.00 0.95";
-            public string ButtonSecondary { get; set; } = "0.18 0.19 0.22 0.85";
             public string TextTitle { get; set; } = "0.97 0.97 0.98 1.0";
             public string TextNormal { get; set; } = "0.85 0.86 0.88 1.0";
             public string TextMuted { get; set; } = "0.55 0.57 0.62 1.0";
@@ -849,11 +850,10 @@ namespace Oxide.Plugins
                 && Enum.TryParse(value, true, out type) && Enum.IsDefined(typeof(AnnouncementType), type);
         }
 
-        private static List<string> SplitCommandLine(ConsoleSystem.Arg arg, int required, out AnnouncementType type)
+        private static void SplitCommandLine(ConsoleSystem.Arg arg, int required, List<string> values, out AnnouncementType type)
         {
             type = AnnouncementType.Info;
             var matches = CommandSplitRegex.Matches(arg.FullString.ToString());
-            var values = new List<string>(matches.Count);
             foreach (Match match in matches) values.Add(match.Value.Trim('"'));
 
             if (values.Count > required && !matches[matches.Count - 1].Value.StartsWith("\""))
@@ -865,7 +865,6 @@ namespace Oxide.Plugins
                     values.RemoveAt(values.Count - 1);
                 }
             }
-            return values;
         }
 
         private static int ArgCount(ConsoleSystem.Arg arg) => arg.Args == null ? 0 : arg.Args.Length;
@@ -1036,13 +1035,19 @@ namespace Oxide.Plugins
             return playerData.PlayerSettings.TryGetValue(userId, out prefs) ? prefs : DefaultPrefs;
         }
 
-        private List<string> AudienceGroups()
+        private string NextAudienceGroup(string current)
         {
-            var groups = new List<string>();
+            current = current ?? string.Empty;
+            bool known = current.Length == 0;
+            string next = string.Empty;
             foreach (string group in permission.GetGroups())
-                if (!string.IsNullOrEmpty(group) && !string.Equals(group, "default", StringComparison.OrdinalIgnoreCase)) groups.Add(group);
-            groups.Sort(StringComparer.OrdinalIgnoreCase);
-            return groups;
+            {
+                if (string.IsNullOrEmpty(group) || string.Equals(group, "default", StringComparison.OrdinalIgnoreCase)) continue;
+                int order = StringComparer.OrdinalIgnoreCase.Compare(group, current);
+                if (order == 0) known = true;
+                else if (order > 0 && (next.Length == 0 || StringComparer.OrdinalIgnoreCase.Compare(group, next) < 0)) next = group;
+            }
+            return known ? next : string.Empty;
         }
 
         private string FormatSpan(long ticks, BasePlayer player = null)
@@ -1223,10 +1228,8 @@ namespace Oxide.Plugins
                 ["Dark"] = new UIColors
                 {
                     PanelBg = "0.04 0.04 0.05 0.98",
-                    HeaderBg = "0.02 0.02 0.03 0.55",
                     ContentBg = "0.09 0.09 0.10 0.55",
                     ButtonPrimary = "0.85 0.85 0.88 0.95",
-                    ButtonSecondary = "0.14 0.14 0.16 0.85",
                     TextTitle = "0.97 0.97 0.97 1.0",
                     TextNormal = "0.78 0.78 0.80 1.0",
                     TextMuted = "0.48 0.48 0.52 1.0"
@@ -1234,10 +1237,8 @@ namespace Oxide.Plugins
                 ["Ocean"] = new UIColors
                 {
                     PanelBg = "0.05 0.09 0.12 0.97",
-                    HeaderBg = "0.02 0.05 0.07 0.55",
                     ContentBg = "0.08 0.13 0.17 0.55",
                     ButtonPrimary = "0.20 0.78 0.95 0.95",
-                    ButtonSecondary = "0.10 0.20 0.26 0.85",
                     TextTitle = "0.95 0.98 1.00 1.0",
                     TextNormal = "0.82 0.90 0.94 1.0",
                     TextMuted = "0.48 0.62 0.72 1.0"
@@ -1245,10 +1246,8 @@ namespace Oxide.Plugins
                 ["Rust"] = new UIColors
                 {
                     PanelBg = "0.10 0.08 0.07 0.97",
-                    HeaderBg = "0.06 0.05 0.04 0.55",
                     ContentBg = "0.16 0.13 0.11 0.55",
                     ButtonPrimary = "0.95 0.40 0.18 0.95",
-                    ButtonSecondary = "0.22 0.18 0.15 0.85",
                     TextTitle = "0.97 0.93 0.88 1.0",
                     TextNormal = "0.84 0.78 0.72 1.0",
                     TextMuted = "0.60 0.52 0.45 1.0"
@@ -1256,10 +1255,8 @@ namespace Oxide.Plugins
                 ["Midnight"] = new UIColors
                 {
                     PanelBg = "0.06 0.05 0.10 0.97",
-                    HeaderBg = "0.03 0.02 0.06 0.55",
                     ContentBg = "0.11 0.10 0.16 0.55",
                     ButtonPrimary = "0.62 0.40 0.98 0.95",
-                    ButtonSecondary = "0.17 0.16 0.22 0.85",
                     TextTitle = "0.97 0.96 1.00 1.0",
                     TextNormal = "0.82 0.81 0.88 1.0",
                     TextMuted = "0.55 0.54 0.65 1.0"
@@ -1267,10 +1264,8 @@ namespace Oxide.Plugins
                 ["Forest"] = new UIColors
                 {
                     PanelBg = "0.06 0.09 0.07 0.97",
-                    HeaderBg = "0.03 0.05 0.04 0.55",
                     ContentBg = "0.10 0.14 0.11 0.55",
                     ButtonPrimary = "0.40 0.85 0.55 0.95",
-                    ButtonSecondary = "0.14 0.19 0.16 0.85",
                     TextTitle = "0.94 0.98 0.94 1.0",
                     TextNormal = "0.80 0.88 0.82 1.0",
                     TextMuted = "0.50 0.62 0.54 1.0"
@@ -1708,6 +1703,7 @@ namespace Oxide.Plugins
                 else
                     ShowPopup(p, ann, PopupOrigin.Broadcast, true);
             }
+            if (toasts != null) Pool.FreeUnmanaged(ref toasts);
             return reached;
         }
 
@@ -1775,18 +1771,22 @@ namespace Oxide.Plugins
             if (!RequireAdmin(arg)) return;
 
             AnnouncementType type;
-            var values = SplitCommandLine(arg, 3, out type);
+            var values = Pool.Get<List<string>>();
+            SplitCommandLine(arg, 3, values, out type);
             if (values.Count < 3)
             {
+                Pool.FreeUnmanaged(ref values);
                 SendReply(arg, Msg("ConsoleShowUsage"));
                 return;
             }
 
+            string title = values[0];
             string image = values[1] == "-" ? string.Empty : values[1];
             string text = values[2];
             for (int i = 3; i < values.Count; i++) text += " " + values[i];
+            Pool.FreeUnmanaged(ref values);
 
-            var ann = CreateAnnouncement(values[0], image, text, type, AuthorOf(arg), false);
+            var ann = CreateAnnouncement(title, image, text, type, AuthorOf(arg), false);
             SendToDiscord(ann);
             NotifyPlayers(ann);
 
@@ -1801,21 +1801,25 @@ namespace Oxide.Plugins
             if (!RequireAdmin(arg)) return;
 
             AnnouncementType type;
-            var values = SplitCommandLine(arg, 3, out type);
+            var values = Pool.Get<List<string>>();
+            SplitCommandLine(arg, 3, values, out type);
             if (values.Count < 3)
             {
+                Pool.FreeUnmanaged(ref values);
                 SendReply(arg, Msg("ConsolePollUsage"));
                 return;
             }
 
+            string title = values[0], text = values[1];
             var options = CleanPollOptions(values[2].Split('|'));
+            Pool.FreeUnmanaged(ref values);
             if (options.Count < 2)
             {
                 SendReply(arg, Msg("PollNeedsOptions"));
                 return;
             }
 
-            var ann = CreateAnnouncement(values[0], string.Empty, values[1], type, AuthorOf(arg), false, options);
+            var ann = CreateAnnouncement(title, string.Empty, text, type, AuthorOf(arg), false, options);
             SendToDiscord(ann);
             NotifyPlayers(ann);
             SendReply(arg, Msg("NewsBroadcasted"));
@@ -2702,21 +2706,27 @@ namespace Oxide.Plugins
             if (player != null) CuiHelper.DestroyUi(player, ConfirmLayer);
         }
 
-        private static List<string> BuildPollOptions(EditorSession session, out Dictionary<int, int> slotMap)
+        private static List<string> BuildPollOptions(EditorSession session)
         {
-            slotMap = new Dictionary<int, int>();
             var options = new List<string>();
             for (int i = 0; i < session.PollOptions.Length; i++)
             {
                 string option = session.PollOptions[i];
-                if (string.IsNullOrWhiteSpace(option)) continue;
-                slotMap[i] = options.Count;
-                options.Add(LimitText(option.Trim(), MaxPollOptionChars));
+                if (!string.IsNullOrWhiteSpace(option)) options.Add(LimitText(option.Trim(), MaxPollOptionChars));
             }
             return options;
         }
 
-        private static void ApplyPollEdit(Announcement ann, EditorSession session, List<string> options, Dictionary<int, int> slotMap)
+        private static int PollOptionIndex(EditorSession session, int slot)
+        {
+            if (slot < 0 || slot >= session.PollOptions.Length || string.IsNullOrWhiteSpace(session.PollOptions[slot])) return -1;
+            int index = 0;
+            for (int i = 0; i < slot; i++)
+                if (!string.IsNullOrWhiteSpace(session.PollOptions[i])) index++;
+            return index;
+        }
+
+        private static void ApplyPollEdit(Announcement ann, EditorSession session, List<string> options)
         {
             if (options == null || options.Count < 2)
             {
@@ -2729,8 +2739,8 @@ namespace Oxide.Plugins
             var votes = new Dictionary<ulong, int>();
             foreach (var vote in ann.PollVotes)
             {
-                int mapped;
-                if (slotMap.TryGetValue(vote.Value, out mapped)) votes[vote.Key] = mapped;
+                int mapped = PollOptionIndex(session, vote.Value);
+                if (mapped >= 0) votes[vote.Key] = mapped;
             }
             ann.PollOptions = options;
             ann.PollVotes = votes;
@@ -2851,14 +2861,7 @@ namespace Oxide.Plugins
                 case "discord": session.Discord = !session.Discord && DiscordConfigured; break;
                 case "poll": session.Poll = !session.Poll; break;
                 case "pollclosed": session.PollClosed = !session.PollClosed; break;
-                case "audience":
-                {
-                    var choices = new List<string> { string.Empty };
-                    choices.AddRange(AudienceGroups());
-                    int at = choices.FindIndex(g => string.Equals(g, session.Draft.Group ?? string.Empty, StringComparison.OrdinalIgnoreCase));
-                    session.Draft.Group = choices[(at + 1) % choices.Count];
-                    break;
-                }
+                case "audience": session.Draft.Group = NextAudienceGroup(session.Draft.Group); break;
                 case "expire":
                     session.Draft.ExpireDays = NextPreset(ExpirePresets, session.Draft.ExpireDays);
                     session.ExpireChanged = true;
@@ -2887,8 +2890,7 @@ namespace Oxide.Plugins
             var session = GetEditor(player);
             if (session == null) return;
 
-            Dictionary<int, int> unusedMap;
-            session.Draft.PollOptions = session.Poll ? BuildPollOptions(session, out unusedMap) : new List<string>();
+            session.Draft.PollOptions = session.Poll ? BuildPollOptions(session) : new List<string>();
             session.Draft.PollClosed = session.PollClosed;
             session.Draft.PollVotes = new Dictionary<ulong, int>();
             ShowPopup(player, session.Draft, PopupOrigin.Preview);
@@ -2923,9 +2925,8 @@ namespace Oxide.Plugins
                 return;
             }
 
-            Dictionary<int, int> slotMap = null;
             List<string> pollOptions = null;
-            if (session.Poll) pollOptions = BuildPollOptions(session, out slotMap);
+            if (session.Poll) pollOptions = BuildPollOptions(session);
             if (session.Poll && pollOptions.Count < 2)
             {
                 SendReply(player, Msg("PollNeedsOptions", player));
@@ -2971,7 +2972,7 @@ namespace Oxide.Plugins
                 ann.Text = NormalizeInputBody(draft.Text);
                 ann.Type = draft.Type;
                 ann.Pinned = draft.Pinned;
-                ApplyPollEdit(ann, session, pollOptions, slotMap);
+                ApplyPollEdit(ann, session, pollOptions);
                 ApplyEditorSettings(draft, ann);
 
                 if (ann.Draft && !asDraft)
@@ -3210,7 +3211,7 @@ namespace Oxide.Plugins
             if (root == null)
             {
                 root = NotificationLayer + "." + (++toastCounter).ToString(CultureInfo.InvariantCulture);
-                toasts = new Dictionary<string, string>();
+                toasts = Pool.Get<Dictionary<string, string>>();
             }
             string language = lang.GetLanguage(player.UserIDString) ?? string.Empty;
             string json;
@@ -5055,6 +5056,14 @@ namespace Oxide.Plugins
             }, button);
         }
 
+        private void AddEditorOption(Ui container, string parent, int slot, string text, string command, bool on, UIColors c)
+        {
+            float left = slot % 2 == 0 ? EditorSideLeft : EditorSideMiddle + 0.0075f;
+            float right = slot % 2 == 0 ? EditorSideMiddle - 0.0075f : EditorSideRight;
+            float top = slot < 2 ? 0.75f : 0.695f;
+            AddEditorToggle(container, parent, text, command, on, left, right, c, top - 0.05f, top);
+        }
+
         private void ShowEditor(BasePlayer player)
         {
             var session = GetEditor(player);
@@ -5107,7 +5116,7 @@ namespace Oxide.Plugins
                 }
             }
 
-            const float R = 0.65f, RR = 0.965f, RM = 0.8075f;
+            const float R = EditorSideLeft, RR = EditorSideRight, RM = EditorSideMiddle;
 
             AddEditorLabel(container, editorPanel, Msg("TypeLabel", player), 0.855f, 0.895f, c, R, RR);
             const float chipGap = 0.006f;
@@ -5122,20 +5131,11 @@ namespace Oxide.Plugins
             }
 
             AddEditorLabel(container, editorPanel, Msg("Options", player), 0.755f, 0.795f, c, R, RR);
-            var toggles = new List<string[]>
-            {
-                new[] { Msg("OptionPin", player), "pin", ann.Pinned ? "1" : "0" },
-                new[] { Msg(session.Publishes ? "OptionNotify" : "OptionNotifyEdit", player), "notify", session.Notify ? "1" : "0" }
-            };
-            if (session.Publishes && DiscordConfigured) toggles.Add(new[] { Msg("OptionDiscord", player), "discord", session.Discord ? "1" : "0" });
-            toggles.Add(new[] { Msg("OptionPoll", player), "poll", session.Poll ? "1" : "0" });
-            for (int i = 0; i < toggles.Count; i++)
-            {
-                float left = i % 2 == 0 ? R : RM + 0.0075f;
-                float right = i % 2 == 0 ? RM - 0.0075f : RR;
-                float top = i < 2 ? 0.75f : 0.695f;
-                AddEditorToggle(container, editorPanel, toggles[i][0], "news.editor.toggle " + toggles[i][1], toggles[i][2] == "1", left, right, c, top - 0.05f, top);
-            }
+            int slot = 0;
+            AddEditorOption(container, editorPanel, slot++, Msg("OptionPin", player), "news.editor.toggle pin", ann.Pinned, c);
+            AddEditorOption(container, editorPanel, slot++, Msg(session.Publishes ? "OptionNotify" : "OptionNotifyEdit", player), "news.editor.toggle notify", session.Notify, c);
+            if (session.Publishes && DiscordConfigured) AddEditorOption(container, editorPanel, slot++, Msg("OptionDiscord", player), "news.editor.toggle discord", session.Discord, c);
+            AddEditorOption(container, editorPanel, slot, Msg("OptionPoll", player), "news.editor.toggle poll", session.Poll, c);
 
             AddEditorLabel(container, editorPanel, Msg("AudienceLabel", player), 0.595f, 0.635f, c, R, RM);
             AddEditorLabel(container, editorPanel, Msg("ExpireLabel", player), 0.595f, 0.635f, c, RM + 0.0075f, RR);
@@ -5425,7 +5425,7 @@ namespace Oxide.Plugins
                     AddPill(container, card, Msg("ActiveBadge", player), "0.72 0.62", "0.94 0.86", theme.ButtonPrimary, "1 1 1 1", 9);
 
                 string tray = AddBox(container, card, "0.06 0.13", "0.94 0.47", Blend("0 0 0 0.35", cardColor));
-                string[] swatches = { theme.PanelBg, theme.HeaderBg, theme.ContentBg, theme.ButtonPrimary, theme.ButtonSecondary, theme.TextTitle };
+                string[] swatches = { theme.PanelBg, theme.ContentBg, theme.ButtonPrimary, theme.TextTitle, theme.TextNormal, theme.TextMuted };
                 float swatchWidth = (0.96f - 0.012f * (swatches.Length - 1)) / swatches.Length;
                 for (int s = 0; s < swatches.Length; s++)
                 {

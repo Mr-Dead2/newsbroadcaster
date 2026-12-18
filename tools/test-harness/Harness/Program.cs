@@ -385,6 +385,10 @@ static class Bench
         Measure("popup (ShowPopup)", 2000, () => showPopup.Invoke(H.P, new object[] { player, newest, direct, false }));
         Measure("toast (BuildToast, once per language)", 2000, () => buildToast.Invoke(H.P, new object[] { player, newest, "Title", "NewsNotificationUI.1" }));
         Measure("News Management (ShowAdminList)", 1000, () => showAdmin.Invoke(H.P, new object[] { admin, 0 }));
+        H.Console(admin, "news.admin.create");
+        var showEditor = H.T.GetMethod("ShowEditor", All);
+        Measure("editor (ShowEditor)", 1000, () => showEditor.Invoke(H.P, new object[] { admin }));
+        H.Console(admin, "news.editor.cancel");
         Measure("unread count (CountUnread)", 5000, () => countUnread.Invoke(H.P, new object[] { player }));
         Measure("schedule check, nothing due", 5000, () => check.Invoke(H.P, null));
         Measure("save News.json (admin action)", 50, () => save.Invoke(H.P, null));
