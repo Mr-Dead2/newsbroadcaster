@@ -307,7 +307,7 @@ footer b { font-family: var(--f-display); color: var(--ink); text-transform: upp
       <div>
         <p class="eyebrow">Oxide / uMod plugin for Rust</p>
         <h1>In-game news your players <em>actually read</em></h1>
-        <p class="lead">Post an announcement and everyone online gets a toast. Players read it in a clean popup, vote in polls, watch the wipe countdown and catch up on everything they missed with <code>/news</code>. You run it all from an in-game editor.</p>
+        <p class="lead">Post an announcement and everyone online gets a toast. Players read it in a clean popup, vote in polls, watch the wipe countdown and catch up on everything they missed with <code>/news</code>. Schedule posts for later or for the next wipe, and they go live by themselves. You run it all from an in-game editor.</p>
         <div class="ctas">
           <a class="btn btn-primary" href="#screens">See every screen</a>
           <a class="btn btn-ghost" href="#install">Install in 3 steps</a>
@@ -342,7 +342,7 @@ footer b { font-family: var(--f-display); color: var(--ink); text-transform: upp
       <div class="fact"><h3>What it needs</h3><p>Oxide (uMod). RP rewards need ServerRewards and currency rewards need Economics.</p></div>
       <div class="fact"><h3>Light on the server</h3><p>Small screens, batched saves, a cooldown on page and search clicks, and no timer running while nothing is scheduled.</p></div>
       <div class="fact"><h3>Current Rust</h3><p>Built for the November 2026 Rust update and its new file storage.</p></div>
-      <div class="fact"><h3>Tested on every build</h3><p>483 automated checks, and it compiles as C# 6 and C# 7.</p></div>
+      <div class="fact"><h3>Tested on every build</h3><p>607 automated checks, and it compiles as C# 6 and C# 7.</p></div>
     </div>
   </div>
 
@@ -363,7 +363,9 @@ footer b { font-family: var(--f-display); color: var(--ink); text-transform: upp
             <li><b>Filters and search</b><span>Chips for Info, Warning, Alert, Event, Update and Polls, plus a search box that looks through titles and text.</span></li>
             <li><b>Polls</b><span>Two to four options, one-click voting and live result bars. Players can change their vote until the poll closes.</span></li>
             <li><b>Countdowns</b><span>A live timer inside the post, such as WIPE IN 2 DAYS 04:12:33, counted by the player's own game.</span></li>
-            <li><b>Likes and rewards</b><span>Pay items, RP (needs ServerRewards) or currency (needs Economics) for reading or liking a post, once per player per post.</span></li>
+            <li><b>Must-read rules</b><span>Important posts open when a player joins and stay until they press I HAVE READ THIS. You see how many confirmed.</span></li>
+            <li><b>Event reminders</b><span>REMIND ME next to a countdown: a toast a few minutes before the event starts.</span></li>
+            <li><b>Likes and rewards</b><span>Pay items, RP (needs ServerRewards) or currency (needs Economics) for reading or liking a post or voting in a poll, once per player.</span></li>
             <li><b>Their own settings</b><span><code>/news settings</code> turns off the sound, swaps pop-ups for a chat line, or skips the post shown when joining.</span></li>
           </ul>
         </div>
@@ -371,13 +373,15 @@ footer b { font-family: var(--f-display); color: var(--ink); text-transform: upp
           <h3>For admins <small>everything happens in game</small></h3>
           <ul class="flist">
             <li><b>In-game editor</b><span>Content on the left, settings on the right, a live preview, character counters and a check that warns about image links that won't show.</span></li>
-            <li><b>Drafts and copies</b><span>Save a post as a draft and publish it later, or copy last week's wipe post and change the date.</span></li>
+            <li><b>Scheduled posts</b><span>Publish at 19:00, in 2 hours, on a date or on the next wipe. The post goes live by itself, with the toast and the Discord post you picked.</span></li>
+            <li><b>Wipe posts on autopilot</b><span>Write the wipe post once. After every map wipe a fresh copy goes live, with the seed, map size, server name and date filled in.</span></li>
+            <li><b>Drafts and copies</b><span>Save a post as a draft and publish it later, or copy an old post as the start of a new one.</span></li>
             <li><b>Posts for one group</b><span>Limit a post to an Oxide group such as VIP or staff. Nobody else sees it, anywhere.</span></li>
             <li><b>Auto-delete</b><span>Event posts remove themselves 1, 3, 7, 14 or 30 days after publishing.</span></li>
             <li><b>Timed polls</b><span>Close a poll after 1 hour to 7 days. The result goes to chat and Discord when it closes.</span></li>
             <li><b>Pin, resend, bulk</b><span>Keep the rules on top in a gold frame, re-notify everyone online, or pin and delete many posts at once.</span></li>
             <li><b>Discord</b><span>Type-coloured embeds with the picture, an optional role or @here ping, and poll results.</span></li>
-            <li><b>Console and API</b><span>Post, list, publish, resend and delete from RCON. Seven hooks for other plugins, and methods to post news from them.</span></li>
+            <li><b>Console and API</b><span>Post, list, publish, resend and delete from RCON. Eight hooks for other plugins, and methods to post, schedule or queue news for the wipe from them.</span></li>
           </ul>
         </div>
       </div>
@@ -444,7 +448,10 @@ footer b { font-family: var(--f-display); color: var(--ink); text-transform: upp
         <div class="gallery" data-gallery>
           <figure class="shot"><button type="button" data-full="shots/01_notification.webp"><img src="shots/thumb_01_notification.webp" width="1600" height="900" alt="A new-announcement toast in the top-right corner of the game screen."></button><figcaption><b>Notification</b><span>The toast for a new post. Click it to read.</span></figcaption></figure>
           <figure class="shot"><button type="button" data-full="shots/02_popup_image.webp"><img src="shots/thumb_02_popup_image.webp" width="1600" height="900" alt="Popup with a picture, title, author line and text."></button><figcaption><b>Popup with a picture</b><span>Title, author, date and text. Long posts scroll.</span></figcaption></figure>
-          <figure class="shot"><button type="button" data-full="shots/13_popup_countdown.webp"><img src="shots/thumb_13_popup_countdown.webp" width="1600" height="900" alt="Popup with a live countdown card reading EVENT STARTS IN 2 DAYS 04:30:10."></button><figcaption><b>Live countdown</b><span>A countdown card above the text, ticking every second.</span></figcaption></figure>
+          <figure class="shot"><button type="button" data-full="shots/13_popup_countdown.webp"><img src="shots/thumb_13_popup_countdown.webp" width="1600" height="900" alt="Popup with a live countdown card reading EVENT STARTS IN 2 DAYS 04:30:11 and a REMIND ME button."></button><figcaption><b>Live countdown</b><span>A countdown card above the text, ticking every second.</span></figcaption></figure>
+          <figure class="shot"><button type="button" data-full="shots/13b_popup_reminder_set.webp"><img src="shots/thumb_13b_popup_reminder_set.webp" width="1600" height="900" alt="The countdown popup after pressing REMIND ME: the button reads REMINDER SET."></button><figcaption><b>Remind me</b><span>One click, and the player gets a reminder before it starts.</span></figcaption></figure>
+          <figure class="shot"><button type="button" data-full="shots/15_notification_reminder.webp"><img src="shots/thumb_15_notification_reminder.webp" width="1600" height="900" alt="A REMINDER toast in the top-right corner: Raid Base Event, EVENT STARTS IN 5M."></button><figcaption><b>The reminder</b><span>A toast a few minutes before the event, or a chat line.</span></figcaption></figure>
+          <figure class="shot"><button type="button" data-full="shots/14_popup_mustread.webp"><img src="shots/thumb_14_popup_mustread.webp" width="1600" height="900" alt="A must-read rules post with a MUST READ badge and an I HAVE READ THIS button."></button><figcaption><b>Must-read rules</b><span>Opens on join and stays until the player confirms it.</span></figcaption></figure>
           <figure class="shot"><button type="button" data-full="shots/10a_popup_poll_vote.webp"><img src="shots/thumb_10a_popup_poll_vote.webp" width="1600" height="900" alt="Poll with four map-size options and CLOSES IN 1D 6H."></button><figcaption><b>Poll</b><span>Click an option to vote. A timed poll shows when it closes.</span></figcaption></figure>
           <figure class="shot"><button type="button" data-full="shots/10b_popup_poll_results.webp"><img src="shots/thumb_10b_popup_poll_results.webp" width="1600" height="900" alt="Poll results with percentage bars after voting."></button><figcaption><b>Poll results</b><span>Result bars after voting. The vote can still be changed.</span></figcaption></figure>
           <figure class="shot"><button type="button" data-full="shots/03_popup_text.webp"><img src="shots/thumb_03_popup_text.webp" width="1600" height="900" alt="Popup without a picture, text across the full width."></button><figcaption><b>Text-only popup</b><span>Posts without a picture use the full width.</span></figcaption></figure>
@@ -457,11 +464,13 @@ footer b { font-family: var(--f-display); color: var(--ink); text-transform: upp
       <div class="gal-group">
         <h3>Admins <small>News Management, the editor, preview, themes</small></h3>
         <div class="gallery" data-gallery>
-          <figure class="shot"><button type="button" data-full="shots/05_admin.webp"><img src="shots/thumb_05_admin.webp" width="1600" height="900" alt="News Management: five stat cards, tabs with counts, a search box, and rows with reads, likes and votes; two rows are selected."></button><figcaption><b>News Management</b><span>Stat cards, tabs, search and sorting. Reads, likes and votes on every row.</span></figcaption></figure>
+          <figure class="shot"><button type="button" data-full="shots/05_admin.webp"><img src="shots/thumb_05_admin.webp" width="1600" height="900" alt="News Management: five stat cards, tabs with counts, a search box, and rows with reads, likes and votes; a scheduled draft shows PUBLISHES IN 2H, and two rows are selected."></button><figcaption><b>News Management</b><span>Stat cards, tabs, search and sorting. Reads, likes and votes on every row.</span></figcaption></figure>
           <figure class="shot"><button type="button" data-full="shots/05c_admin_filtered.webp"><img src="shots/thumb_05c_admin_filtered.webp" width="1600" height="900" alt="News Management on the PUBLISHED tab, searched for wipe and sorted by most read."></button><figcaption><b>Tabs, search and sort</b><span>Find a post by tab, text or what players read most.</span></figcaption></figure>
           <figure class="shot"><button type="button" data-full="shots/05b_admin_unsaved.webp"><img src="shots/thumb_05b_admin_unsaved.webp" width="1600" height="900" alt="News Management with an UNSAVED bar offering CONTINUE EDITING and DISCARD."></button><figcaption><b>Editor autosave</b><span>A disconnect or restart never loses a half-written post.</span></figcaption></figure>
           <figure class="shot"><button type="button" data-full="shots/07b_editor_new.webp"><img src="shots/thumb_07b_editor_new.webp" width="1600" height="900" alt="Editor with content on the left and settings on the right, including auto-delete and a countdown."></button><figcaption><b>Editor</b><span>Content on the left, settings on the right.</span></figcaption></figure>
           <figure class="shot"><button type="button" data-full="shots/07c_editor_poll.webp"><img src="shots/thumb_07c_editor_poll.webp" width="1600" height="900" alt="Editor with four poll options and a poll timer."></button><figcaption><b>Editor with a poll</b><span>Two to four options and a timer that closes the poll.</span></figcaption></figure>
+          <figure class="shot"><button type="button" data-full="shots/07d_editor_schedule.webp"><img src="shots/thumb_07d_editor_schedule.webp" width="1600" height="900" alt="Editor with WHEN set to AT A SET TIME, a time field and SCHEDULE ANNOUNCEMENT."></button><figcaption><b>Scheduled post</b><span>Type 19:00 or 2h; it goes live by itself.</span></figcaption></figure>
+          <figure class="shot"><button type="button" data-full="shots/07e_editor_wipe.webp"><img src="shots/thumb_07e_editor_wipe.webp" width="1600" height="900" alt="Editor with WHEN set to ON EVERY WIPE and placeholders for the server, seed, size and date in the text."></button><figcaption><b>Wipe post</b><span>A copy goes live after every wipe, seed and size filled in.</span></figcaption></figure>
           <figure class="shot"><button type="button" data-full="shots/07_editor.webp"><img src="shots/thumb_07_editor.webp" width="1600" height="900" alt="Editing a live post, with RE-NOTIFY PLAYERS and SAVE CHANGES."></button><figcaption><b>Editing a live post</b><span>Re-notify players, or just save the changes.</span></figcaption></figure>
           <figure class="shot"><button type="button" data-full="shots/09_editor_preview.webp"><img src="shots/thumb_09_editor_preview.webp" width="1600" height="900" alt="Preview of a post with a PREVIEW badge and BACK TO EDITOR."></button><figcaption><b>Preview</b><span>The exact popup players will get, before you publish.</span></figcaption></figure>
           <figure class="shot"><button type="button" data-full="shots/06_delete_confirm.webp"><img src="shots/thumb_06_delete_confirm.webp" width="1600" height="900" alt="Delete confirmation dialog."></button><figcaption><b>Delete confirmation</b><span>Single and bulk deletes always ask first.</span></figcaption></figure>
@@ -563,7 +572,8 @@ oxide.usergroup add &lt;player&gt; vip</pre><button class="copy" type="button">C
               <tr><td><code>news.show "Title" "Image" "Text" [Type]</code></td><td>Post an announcement</td></tr>
               <tr><td><code>news.poll "Title" "Text" "A|B|C" [Type]</code></td><td>Post an announcement with a poll</td></tr>
               <tr><td><code>news.list</code></td><td>List posts with index, id, reads and likes</td></tr>
-              <tr><td><code>news.publish &lt;index|id&gt;</code></td><td>Publish a draft</td></tr>
+              <tr><td><code>news.publish &lt;index|id&gt;</code></td><td>Publish a draft now</td></tr>
+              <tr><td><code>news.wipe</code></td><td>Publish what waits for the wipe (a real wipe does it by itself)</td></tr>
               <tr><td><code>news.resend &lt;index|id&gt;</code></td><td>Notify everyone online again</td></tr>
               <tr><td><code>news.delete &lt;index|id&gt;</code></td><td>Delete a post</td></tr>
               <tr><td><code>news.trigger &lt;player&gt; [index]</code></td><td>Show a popup to one player</td></tr>
@@ -627,6 +637,14 @@ oxide.usergroup add &lt;player&gt; vip</pre><button class="copy" type="button">C
               <tr><td><code>AnnounceResults</code></td><td class="def">true</td><td>Result in chat and on Discord when a poll closes</td></tr>
             </tbody>
           </table></div>
+          <h3 class="tbl-title" style="margin-top: 28px;">Reminders</h3>
+          <div class="scroll"><table>
+            <thead><tr><th>Option</th><th>Default</th><th>What it does</th></tr></thead>
+            <tbody>
+              <tr><td><code>Enabled</code></td><td class="def">true</td><td>Show REMIND ME next to countdowns</td></tr>
+              <tr><td><code>MinutesBefore</code></td><td class="def">5</td><td>Minutes before the countdown ends that the reminder is sent</td></tr>
+            </tbody>
+          </table></div>
         </div>
         <div>
           <h3 class="tbl-title">Discord</h3>
@@ -643,7 +661,7 @@ oxide.usergroup add &lt;player&gt; vip</pre><button class="copy" type="button">C
         </div>
         <div>
           <h3 class="tbl-title">Rewards <small>items, RP and currency</small></h3>
-          <p style="font-size: var(--t-sm); margin-bottom: 12px;">One bundle for reading a post (popup open for <code>ReadDelaySeconds</code>) and one for liking it. Each pays at most once per player per post, and can mix items (any shortname, optional skin), ServerRewards points and Economics currency.</p>
+          <p style="font-size: var(--t-sm); margin-bottom: 12px;">One bundle for reading a post (popup open for <code>ReadDelaySeconds</code>), one for liking it and one for voting in a poll (<code>EnableVoteReward</code>, <code>VoteRewards</code>). Each pays at most once per player per post, and can mix items (any shortname, optional skin), ServerRewards points and Economics currency.</p>
           <div class="code"><pre>"EnableReadReward": true,
 "ReadDelaySeconds": 5,
 "ReadRewards": {
@@ -668,13 +686,14 @@ oxide.usergroup add &lt;player&gt; vip</pre><button class="copy" type="button">C
           <div class="scroll"><table>
             <thead><tr><th>Hook</th><th>When it fires</th></tr></thead>
             <tbody>
-              <tr><td><code>OnNewsBroadcast(ann)</code></td><td>A post goes live (console, editor or a published draft)</td></tr>
+              <tr><td><code>OnNewsBroadcast(ann)</code></td><td>A post goes live (console, editor, a published draft, its set time or a wipe)</td></tr>
               <tr><td><code>OnNewsEdited(ann)</code></td><td>A post is edited, pinned or unpinned</td></tr>
               <tr><td><code>OnNewsDeleted(ann)</code></td><td>Deleted, trimmed, or auto-deleted</td></tr>
               <tr><td><code>OnNewsRead(player, ann)</code></td><td>A player reads a post for the first time</td></tr>
               <tr><td><code>OnNewsLiked(player, ann, added)</code></td><td>A like or an un-like</td></tr>
               <tr><td><code>OnNewsPollVote(player, ann, option)</code></td><td>A vote, with the 0-based option</td></tr>
               <tr><td><code>OnNewsPollClosed(ann)</code></td><td>A poll closes by its timer or by an admin</td></tr>
+              <tr><td><code>OnNewsConfirmed(player, ann)</code></td><td>A player confirms a must-read post</td></tr>
             </tbody>
           </table></div>
           <p class="note">Methods your plugin can call</p>
@@ -682,7 +701,7 @@ oxide.usergroup add &lt;player&gt; vip</pre><button class="copy" type="button">C
             <thead><tr><th>Method</th><th>What it does</th></tr></thead>
             <tbody>
               <tr><td><code>API_PostNews(title, text, type)</code></td><td>Publishes a post and returns its id</td></tr>
-              <tr><td><code>API_CreateNews(options)</code></td><td>The same with every option: poll, group, countdown, draft...</td></tr>
+              <tr><td><code>API_CreateNews(options)</code></td><td>The same with every option: poll, group, countdown, draft, must-read, a time to publish or the next wipe...</td></tr>
               <tr><td><code>API_DeleteNews(id)</code></td><td>Deletes a post</td></tr>
               <tr><td><code>API_GetNews(id)</code> / <code>API_GetNewsList()</code></td><td>Read one post, or all published ones</td></tr>
               <tr><td><code>API_GetUnreadCount(player)</code></td><td>Unread posts a player can see</td></tr>
@@ -690,7 +709,7 @@ oxide.usergroup add &lt;player&gt; vip</pre><button class="copy" type="button">C
             </tbody>
           </table></div>
           <p class="note">Payload keys</p>
-          <div class="keys"><code>id</code><code>title</code><code>author</code><code>type</code><code>timestamp</code><code>date</code><code>text</code><code>imageUrl</code><code>likes</code><code>pinned</code><code>pollOptions</code><code>pollVotes</code><code>group</code><code>expiresAt</code><code>pollEndsAt</code><code>countdownTo</code></div>
+          <div class="keys"><code>id</code><code>title</code><code>author</code><code>type</code><code>timestamp</code><code>date</code><code>text</code><code>imageUrl</code><code>likes</code><code>pinned</code><code>pollOptions</code><code>pollVotes</code><code>group</code><code>expiresAt</code><code>pollEndsAt</code><code>countdownTo</code><code>draft</code><code>schedule</code><code>publishAt</code><code>mustRead</code><code>confirmations</code><code>reminders</code></div>
         </div>
         <div class="code"><pre><span class="k">void</span> OnNewsBroadcast(Dictionary&lt;<span class="k">string</span>, <span class="k">object</span>&gt; ann)
 {
@@ -710,13 +729,13 @@ oxide.usergroup add &lt;player&gt; vip</pre><button class="copy" type="button">C
         <thead><tr><th>Plugin</th><th>When you need it</th></tr></thead>
         <tbody>
           <tr><td><a href="https://umod.org/games/rust">Oxide (uMod)</a></td><td>Always. NewsBroadcaster is an Oxide plugin.</td></tr>
-          <tr><td><a href="https://umod.org/plugins/server-rewards">ServerRewards</a></td><td>For RP rewards (<code>Points</code> in the read or like reward)</td></tr>
-          <tr><td><a href="https://umod.org/plugins/economics">Economics</a></td><td>For currency rewards (<code>Currency</code> in the read or like reward)</td></tr>
+          <tr><td><a href="https://umod.org/plugins/server-rewards">ServerRewards</a></td><td>For RP rewards (<code>Points</code> in the read, like or vote reward)</td></tr>
+          <tr><td><a href="https://umod.org/plugins/economics">Economics</a></td><td>For currency rewards (<code>Currency</code> in the read, like or vote reward)</td></tr>
           <tr><td><a href="https://umod.org/plugins/notify">Notify</a></td><td>Only with <code>UseNotifyPlugin</code> on. Otherwise the plugin's own toast is used.</td></tr>
           <tr><td><a href="https://umod.org/plugins/image-library">ImageLibrary</a></td><td>Not required, but recommended. Pictures are stored once and sent by id; list thumbnails need it.</td></tr>
         </tbody>
       </table></div>
-      <p class="note">A reward that includes RP or currency isn't paid while its plugin is missing; the server console says why. Everything else, including rounded corners, polls, countdowns and Discord, needs only Oxide.</p>
+      <p class="note">A reward that includes RP or currency isn't paid while its plugin is missing; the server console says why. Everything else, including rounded corners, polls, countdowns, scheduled and wipe posts, reminders and Discord, needs only Oxide.</p>
     </div>
   </section>
 
@@ -734,7 +753,9 @@ oxide.usergroup add &lt;player&gt; vip</pre><button class="copy" type="button">C
         <div><h3>How do I make a post only VIPs can see?</h3><p>Create the group with <code>oxide.group add vip</code>, add players with <code>oxide.usergroup add</code>, then pick VIP ONLY under WHO CAN SEE IT.</p></div>
         <div><h3>Can players turn the notifications off?</h3><p>Yes, with <code>/news settings</code>: the sound, the pop-ups (they get a chat line instead) and the post shown when joining.</p></div>
         <div><h3>Does it work after the November 2026 Rust update?</h3><p>Yes. 1.0.0 uses the new file storage that update introduced, so it compiles and loads on current servers.</p></div>
-        <div><h3>Can I schedule a post for later?</h3><p>Save it as a draft and press PUBLISH when it's time, from News Management or with <code>news.publish</code> over RCON.</p></div>
+        <div><h3>Can I schedule a post for later?</h3><p>Yes. In the editor, press WHEN until it says AT A SET TIME, type <code>19:00</code>, <code>2h</code> or a date, and press SCHEDULE ANNOUNCEMENT. It goes live by itself; if the server was down at that time, it goes live at startup.</p></div>
+        <div><h3>Can the wipe announcement post itself?</h3><p>Yes. Pick ON EVERY WIPE under WHEN and save. After each map wipe a fresh copy goes live, with <code>{server}</code>, <code>{seed}</code>, <code>{size}</code> and <code>{date}</code> filled in, and the copy from the wipe before is unpinned. <code>news.wipe</code> does it by hand.</p></div>
+        <div><h3>Can I make players accept the rules?</h3><p>Tick MUST READ on the rules post. Players get it when they join, before anything else, until they press I HAVE READ THIS; News Management shows how many confirmed.</p></div>
       </div>
     </div>
   </section>
@@ -763,12 +784,14 @@ oxide.usergroup add &lt;player&gt; vip</pre><button class="copy" type="button">C
             <li>Unread tracking, NEW badges and Mark all read</li>
             <li>Archive filters, search and thumbnails</li>
             <li>Event countdowns, prev / next navigation and <code>/news settings</code></li>
+            <li>Must-read posts, REMIND ME on countdowns and rewards for voting</li>
           </ul>
         </div>
         <div>
           <h3>For admins</h3>
           <ul>
             <li>Two-column editor with preview, counters and an image link check</li>
+            <li>Scheduled posts, and wipe posts that publish themselves after every wipe</li>
             <li>Drafts, copy post, posts for one group and auto-delete</li>
             <li>RESEND, bulk pin and delete, a theme picker with swatches</li>
             <li>Six notification positions, Discord poll results, <code>OnNewsPollClosed</code></li>

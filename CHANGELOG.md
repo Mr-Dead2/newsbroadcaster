@@ -23,10 +23,16 @@
 - **Timed polls.** Polls can close on their own ("CLOSES IN 5H 12M") and the result is announced in chat.
 - **News settings** (`/news settings`): turn off the notification sound, the pop-ups (a chat line instead) or the post shown when joining.
 - **New chat commands:** `/news latest`, `/news read`, `/news settings`, `/news help` and `/news admin`.
+- **Must-read posts.** Rules and other important posts open when a player joins, before anything else, and stay until the player presses **I HAVE READ THIS**.
+- **Event reminders.** **REMIND ME** next to a countdown sends the player a reminder toast (or a chat line) a few minutes before the event starts.
+- **Rewards for voting** (optional): a bundle for a player's first vote in each poll.
 
 #### For admins
 - **Better editor.** Content on the left, settings on the right: one-click type chips; **Pin to top**, **Notify online players**, **Post to Discord** and **Add poll** toggles; **Preview** before publishing. Fields no longer lose focus while you type.
 - **Drafts.** **SAVE DRAFT** keeps a post unpublished; publish it later from the editor, News Management or `news.publish`.
+- **Scheduled posts.** The editor's **WHEN** button: publish now, at a set time (`19:00`, `2h`, `2026-12-24 18:00`), on the next map wipe or on every wipe. The post goes live by itself, notified and on Discord as you set it; a time missed while the server was down publishes at startup.
+- **Wipe posts.** Save a post for every wipe once: after each map wipe a fresh copy goes live, with `{server}`, `{seed}`, `{size}` and `{date}` filled in, and the copy from the wipe before is unpinned. `news.wipe` does it by hand.
+- **Must-read toggle** in the editor; News Management and `news.list` show how many players confirmed.
 - **Copy post.** **COPY** starts a new post from an existing one.
 - **Posts for one group.** Limit a post to an Oxide group (VIP, staff...); everyone else never sees it.
 - **Auto-delete** a post 1–30 days after publishing.
@@ -39,15 +45,15 @@
 - **Editor autosave.** Everything typed in the editor is kept. After a disconnect, a restart or a plugin reload, News Management shows the unsaved post with **CONTINUE EDITING** and **DISCARD**.
 - **Post from other plugins.** `API_PostNews` / `API_CreateNews` let an event or wipe plugin publish through NewsBroadcaster (see API methods).
 - **Theme picker** with colour swatches and pages for extra themes.
-- **Console:** `news.poll`, `news.resend`, and `news.delete` / `news.list` with ids.
+- **Console:** `news.poll`, `news.resend`, `news.wipe`, and `news.delete` / `news.list` with ids.
 - **Discord:** type-coloured embeds with timestamp, avatar, poll options and optional `@here` / `@everyone`; poll results when a poll closes.
-- **API:** new `OnNewsPollClosed` hook; payloads add `group`, `expiresAt`, `pollEndsAt` and `countdownTo`. New methods for other plugins: `API_PostNews`, `API_CreateNews`, `API_DeleteNews`, `API_GetNews`, `API_GetNewsList`, `API_GetUnreadCount`, `API_ShowNews`.
+- **API:** new `OnNewsPollClosed` and `OnNewsConfirmed` hooks; payloads add `group`, `expiresAt`, `pollEndsAt`, `countdownTo`, `draft`, `schedule`, `publishAt`, `mustRead`, `confirmations` and `reminders`. New methods for other plugins: `API_PostNews`, `API_CreateNews` (with `mustRead`, `publishAt` and `onWipe`), `API_DeleteNews`, `API_GetNews`, `API_GetNewsList`, `API_GetUnreadCount`, `API_ShowNews`.
 
 #### Light on the server
 - **Small screens.** An archive page is about 160 UI elements (about 100 with `RoundedCorners` off), a popup about 60, a toast about 35.
 - **Redraw cooldown.** Page, filter, search and sort clicks redraw a screen at most once every 0.4 seconds per player. No click is lost: what was clicked in between is drawn together when the cooldown ends.
 - **Batched saves.** Likes, reads, votes and paid rewards are written together, 15 seconds after the first change and on every server save, however many players click.
-- **No idle timer.** One timer waits for the next auto-delete or poll closing; when nothing is scheduled, no timer runs.
+- **No idle timer.** One timer waits for the next auto-delete, poll closing, scheduled post or reminder; when nothing is scheduled, no timer runs.
 - **No LINQ, pooled lists.** Lists built for a screen or a command come from the game's pool and go back to it; the pinned-first order is kept instead of being sorted for every draw.
 - **One toast for everyone.** A broadcast builds the toast once per language and sends the same data to every player, instead of building it again for each of them.
 - **Lean UI data.** Labels and other parts nobody refers to are sent without a name, the rest gets a short one. A screen is about 12% smaller on the wire than with Oxide's default 32-character names.
@@ -90,7 +96,7 @@
 - Players who never came back stayed in the data file forever; old "last seen" markers are now cleaned up on load.
 
 #### Config options added since the earlier builds
-`UnreadReminderOnConnect`, `RequireViewPermission`, `StripLinksFromBody`, `PopupImageFrame` (`Tall` / `Wide`), `ArchiveThumbnails`, `RoundedCorners`, `Notification.Position` (six positions), `Notification.OffsetX` / `OffsetY`, `Discord.AvatarUrl`, `Discord.PostGroupOnlyPosts`, `Discord.PostPollResults`, `Polls.AllowVoteChange`, `Polls.ShowResultsBeforeVoting`, `Polls.AnnounceResults`. All are added to your config with their defaults on first load.
+`UnreadReminderOnConnect`, `RequireViewPermission`, `StripLinksFromBody`, `PopupImageFrame` (`Tall` / `Wide`), `ArchiveThumbnails`, `RoundedCorners`, `Notification.Position` (six positions), `Notification.OffsetX` / `OffsetY`, `Discord.AvatarUrl`, `Discord.PostGroupOnlyPosts`, `Discord.PostPollResults`, `Rewards.EnableVoteReward` / `VoteRewards`, `Polls.AllowVoteChange`, `Polls.ShowResultsBeforeVoting`, `Polls.AnnounceResults`, `Reminders.Enabled` / `MinutesBefore`. All are added to your config with their defaults on first load.
 
 The theme colours `HeaderBg` and `ButtonSecondary` are gone: the header bars and filled secondary buttons that used them were replaced by the flat design, so changing them did nothing. A config that still has them loads as before, and they are left out the next time the config is saved.
 

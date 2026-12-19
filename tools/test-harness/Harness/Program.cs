@@ -111,7 +111,19 @@ static class Previews
             H.Console(admin, "news.editor.input title Halloween Event Recap");
             H.Console(admin, "news.editor.input text Thanks to everyone who joined the Halloween event! Winners and screenshots coming soon.");
             H.Console(admin, "news.editor.settype event");
-            H.Console(admin, "news.editor.savedraft");
+            if (H.HasConsole("news.remind"))
+            {
+                // Scheduled for later: News Management shows it with SCHEDULED and PUBLISHES IN.
+                H.Console(admin, "news.editor.toggle schedule");
+                H.Console(admin, "news.editor.input schedule 2h");
+                H.Console(admin, "news.editor.save");
+                var recap = H.AnnByTitle("Halloween Event Recap");
+                H.ASet(recap, "PublishAt", DateTime.UtcNow.Ticks + 2 * TimeSpan.TicksPerHour + 30 * TimeSpan.TicksPerSecond);
+                H.ASet(recap, "Date", "2026-11-05 23:10");
+                H.ASet(recap, "Timestamp", new DateTime(2026, 11, 5, 23, 10, 0).Ticks);
+                H.KeepNewestFirst();
+            }
+            else H.Console(admin, "news.editor.savedraft");
         }
 
         H.Console(player, "news.close");
@@ -264,6 +276,65 @@ static class Previews
             // 13) Popup with a live countdown
             H.Console(player, $"news.view {H.Id(H.AnnByTitle("Raid Base Event This Saturday"))}");
             H.Save(player, outDir, "13_popup_countdown");
+        }
+
+        if (H.HasConsole("news.remind"))
+        {
+            var raid = H.AnnByTitle("Raid Base Event This Saturday");
+
+            // 13b) REMIND ME pressed
+            H.Console(player, $"news.remind {H.Id(raid)}");
+            H.Save(player, outDir, "13b_popup_reminder_set");
+            H.Console(player, "news.close");
+
+            // 15) The reminder toast, five minutes before the event
+            long countdownTo = (long)H.AGet(raid, "CountdownTo");
+            H.ASet(raid, "CountdownTo", DateTime.UtcNow.Ticks + 5 * TimeSpan.TicksPerMinute + 20 * TimeSpan.TicksPerSecond);
+            H.Call("ShowNotification", player, raid, null, null, true);
+            H.Save(player, outDir, "15_notification_reminder");
+            H.Console(player, "news.close.notif");
+            H.ASet(raid, "CountdownTo", countdownTo);
+
+            // 14) A must-read post: it opens on join and stays until the player confirms it
+            H.Call("API_CreateNews", new Dictionary<string, object>
+            {
+                ["title"] = "Server Rules - Please Read",
+                ["type"] = "Warning",
+                ["mustRead"] = true,
+                ["notify"] = false,
+                ["discord"] = false,
+                ["author"] = "DEDA",
+                ["text"] = "Please read the rules before you play. Breaking them gets you banned.\n\n1. No cheating, scripting or exploiting.\n2. Group limit: 4 players, alliances count.\n3. No racism or harassment in chat.\n4. Offline raiding is allowed after 18:00 on Friday.\n5. Admins never ask for your password.\n\nQuestions? Open a ticket on our Discord."
+            });
+            var rules = H.AnnByTitle("Server Rules - Please Read");
+            H.ASet(rules, "Date", "2026-11-05 22:00");
+            H.ASet(rules, "Timestamp", new DateTime(2026, 11, 5, 22, 0, 0).Ticks);
+            H.KeepNewestFirst();
+            H.Console(player, $"news.view {H.Id(rules)}");
+            H.Save(player, outDir, "14_popup_mustread");
+            H.Console(player, "news.close");
+
+            // 7d) Scheduling a post for a set time
+            H.Console(admin, "news.close");
+            H.Console(admin, "news.admin.create");
+            H.Console(admin, "news.editor.input title Airdrop Event Tonight");
+            H.Console(admin, "news.editor.input text Three airdrops land at Launch Site, Airfield and Dome tonight. The first team to loot all three wins 2000 scrap!");
+            H.Console(admin, "news.editor.toggle schedule");
+            H.Console(admin, "news.editor.input schedule 2h");
+            H.Console(admin, "news.editor.settype event");
+            H.Save(admin, outDir, "07d_editor_schedule");
+            H.Console(admin, "news.editor.cancel");
+
+            // 7e) A wipe post: a template whose copy publishes itself after every map wipe
+            H.Console(admin, "news.admin.create");
+            H.Console(admin, "news.editor.input title Fresh Wipe On {server}");
+            H.Console(admin, $"news.editor.input image {Sample.WipeImg}");
+            H.Console(admin, "news.editor.input text The map has been wiped! Seed {seed}, map size {size}, wiped on {date}.\n\nBlueprints are wiped too. Group limit: 4. Good luck out there!");
+            H.Console(admin, "news.editor.settype event");
+            H.Console(admin, "news.editor.toggle pin");
+            for (int k = 0; k < 3; k++) H.Console(admin, "news.editor.toggle schedule");
+            H.Save(admin, outDir, "07e_editor_wipe");
+            H.Console(admin, "news.editor.cancel");
         }
 
         Console.WriteLine($"previews done. data writes={Sim.DataWrites} hooks={Sim.Hooks.Count} webreq={Sim.WebRequests.Count}");

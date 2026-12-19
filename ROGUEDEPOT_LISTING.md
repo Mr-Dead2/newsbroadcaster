@@ -27,15 +27,15 @@ Everything for the product page, ready to paste. The fields are named the way a 
 
 Pick one (the first is the default):
 
-1. In-game news for your Rust server: popups, polls, countdowns, an archive with unread tracking, Discord posts and a full admin panel.
-2. Post news in game and everyone online sees it. Polls, event countdowns, VIP-only posts, rewards, Discord and an in-game editor.
-3. A clean in-game news system: toast and popup announcements, polls, wipe countdowns, archive, rewards, Discord webhook, themes.
+1. In-game news for your Rust server: popups, polls, countdowns, scheduled and automatic wipe posts, an archive with unread tracking, Discord and a full admin panel.
+2. Post news in game and everyone online sees it. Polls, event countdowns, wipe posts that publish themselves, must-read rules, rewards, Discord and an in-game editor.
+3. A clean in-game news system: toast and popup announcements, polls, wipe countdowns and reminders, scheduled posts, archive, rewards, Discord webhook, themes.
 
 ---
 
 ## Tags
 
-`news` `announcements` `ui` `cui` `notifications` `popup` `polls` `voting` `countdown` `wipe` `discord` `webhook` `rewards` `admin` `vip` `themes` `api`
+`news` `announcements` `ui` `cui` `notifications` `popup` `polls` `voting` `countdown` `wipe` `schedule` `rules` `reminder` `discord` `webhook` `rewards` `admin` `vip` `themes` `api`
 
 If only a few are allowed: `news`, `announcements`, `ui`, `polls`, `discord`.
 
@@ -53,17 +53,21 @@ Upload in this order. All files are in the repository.
 | 2 | `previews/01_notification.png` | The toast for a new post |
 | 3 | `previews/10a_popup_poll_vote.png` | A poll with a timer |
 | 4 | `previews/10b_popup_poll_results.png` | Poll results |
-| 5 | `previews/13_popup_countdown.png` | The live countdown |
-| 6 | `previews/04_archive.png` | The archive with unread badges |
-| 7 | `previews/11_archive_filtered.png` | Archive filters and search |
-| 8 | `previews/05_admin.png` | News Management |
-| 9 | `previews/05c_admin_filtered.png` | Tabs, search and sort |
-| 10 | `previews/07b_editor_new.png` | The editor |
-| 11 | `previews/07c_editor_poll.png` | The editor with a poll |
-| 12 | `previews/09_editor_preview.png` | Preview before publishing |
-| 13 | `previews/05b_admin_unsaved.png` | Editor autosave |
-| 14 | `previews/08_themes.png` | Theme picker |
-| 15 | `previews/12_settings.png` | Player settings |
+| 5 | `previews/07e_editor_wipe.png` | A wipe post that publishes itself after every wipe |
+| 6 | `previews/07d_editor_schedule.png` | A post scheduled for a set time |
+| 7 | `previews/13_popup_countdown.png` | The live countdown with REMIND ME |
+| 8 | `previews/15_notification_reminder.png` | The reminder toast |
+| 9 | `previews/14_popup_mustread.png` | Must-read rules |
+| 10 | `previews/04_archive.png` | The archive with unread badges |
+| 11 | `previews/11_archive_filtered.png` | Archive filters and search |
+| 12 | `previews/05_admin.png` | News Management |
+| 13 | `previews/05c_admin_filtered.png` | Tabs, search and sort |
+| 14 | `previews/07b_editor_new.png` | The editor |
+| 15 | `previews/07c_editor_poll.png` | The editor with a poll |
+| 16 | `previews/09_editor_preview.png` | Preview before publishing |
+| 17 | `previews/05b_admin_unsaved.png` | Editor autosave |
+| 18 | `previews/08_themes.png` | Theme picker |
+| 19 | `previews/12_settings.png` | Player settings |
 | Video | `previews/newsbroadcaster-animations.mp4` (or the `.gif`) | The animations |
 
 The screenshots are renders from the test tool, not captures from a live server. They show the real layout and colours; if the store wants in-game captures, take them on your server.
@@ -76,7 +80,7 @@ Paste from here to the next line. It is Markdown; if the editor does not take Ma
 
 ---
 
-**NewsBroadcaster puts your server news in front of your players, in game.** Post an announcement and everyone online gets a toast. They read it in a clean popup, vote in polls, watch the wipe countdown and catch up on what they missed with `/news`. You run all of it from an in-game admin panel.
+**NewsBroadcaster puts your server news in front of your players, in game.** Post an announcement and everyone online gets a toast. They read it in a clean popup, vote in polls, watch the wipe countdown and catch up on what they missed with `/news`. Schedule posts for later or for the next wipe, and they go live by themselves. You run all of it from an in-game admin panel.
 
 One file. Needs only Oxide. No web panel, no database.
 
@@ -84,7 +88,8 @@ One file. Needs only Oxide. No web panel, no database.
 
 - **Toast and popup.** A toast the moment something is posted; click it for the full post with picture, title, author, date and text. Long posts scroll, long titles shrink to fit.
 - **Polls.** Any post can have a 2–4 option poll. One click to vote, live result bars, and players can change their vote. Polls can close on a timer and the winner is announced in chat.
-- **Event countdowns.** A live "WIPE IN 2 DAYS 04:12:33" timer inside the post.
+- **Event countdowns.** A live "WIPE IN 2 DAYS 04:12:33" timer inside the post, and **REMIND ME**: a toast a few minutes before the event starts.
+- **Must-read rules.** Important posts open when a player joins and stay until they press **I HAVE READ THIS**.
 - **Archive.** `/news` opens every post with thumbnails, type filters, a Polls filter and a search box.
 - **Unread tracking.** `NEW` badges, an unread counter, **Mark all read**, and one chat reminder about posts missed while offline.
 - **Likes.** A like button on every post.
@@ -94,14 +99,16 @@ One file. Needs only Oxide. No web panel, no database.
 
 - **News Management.** A dashboard with stat cards (published, drafts, reads, likes, poll votes), tabs, search and sorting. Every post shows its reads, likes and votes.
 - **Editor with preview.** Title, picture, text, type, poll, countdown. See the exact popup before you publish.
+- **Scheduled posts.** Publish at 19:00, in 2 hours, on a date or on the next wipe. The post goes live by itself, with the toast and Discord post you picked, even if the server was down at that time.
+- **Wipe posts on autopilot.** Write the wipe post once: after every map wipe a fresh copy goes live, in game and on Discord, with the seed, map size, server name and date filled in.
 - **Autosave.** A disconnect, a restart or a plugin reload never loses a half-written post.
-- **Drafts and copy.** Save a post for later; copy last week's wipe post in one click.
+- **Drafts and copy.** Save a post for later; copy an old post as the start of a new one.
 - **Posts for one group.** VIP news or staff notes: only that Oxide group (and admins) can see them.
 - **Auto-delete.** Event posts remove themselves 1–30 days after publishing.
 - **Pin, resend, bulk tools.** Keep rules on top, re-notify everyone online, or pin / delete many posts at once.
-- **Rewards.** Pay players for reading or liking a post: items, RP (ServerRewards) or currency (Economics), once per player per post.
+- **Rewards.** Pay players for reading or liking a post or voting in a poll: items, RP (ServerRewards) or currency (Economics), once per player.
 - **Discord.** A webhook posts every announcement as an embed in the type's colour, with picture and an optional role ping. Poll results are posted too.
-- **Console and RCON.** `news.show`, `news.poll`, `news.list`, `news.publish`, `news.delete`, `news.resend`, `news.trigger`: post from a scheduler or another tool.
+- **Console and RCON.** `news.show`, `news.poll`, `news.list`, `news.publish`, `news.delete`, `news.resend`, `news.trigger`, `news.wipe`: post from another tool.
 - **Image link check.** The editor warns about links that will not show in game (imgur pages, Discord links that expire, GIFs).
 - **Six themes**, and as many of your own as you like.
 - **Every text can be translated** in the lang file.
@@ -141,7 +148,8 @@ Server admins (auth level) always have admin access.
 | `news.show "Title" "ImageURL or -" "Text" [Type]` | Post an announcement |
 | `news.poll "Title" "Text" "A\|B\|C" [Type]` | Post an announcement with a poll |
 | `news.list` | List posts with index, id, reads and likes |
-| `news.publish <index\|id>` | Publish a draft |
+| `news.publish <index\|id>` | Publish a draft now |
+| `news.wipe` | Publish what waits for the wipe (a real wipe does it by itself) |
 | `news.delete <index\|id>` | Delete a post |
 | `news.resend <index\|id>` | Notify online players again |
 | `news.trigger <SteamID/Name> [index\|id]` | Open a post for one player |
@@ -163,8 +171,9 @@ Types: `Info`, `Warning`, `Alert`, `Event`, `Update`.
 | `PopupImageFrame` | `Tall` | `Wide` keeps a 16:9 frame for widescreen pictures |
 | `Notification.Position` | `TopRight` | Six toast positions, plus X / Y offsets |
 | `Discord.WebhookUrl` | empty | Paste a webhook URL and set `Enabled` to post to Discord |
-| `Rewards` | off | Read and like rewards: items, points, currency |
+| `Rewards` | off | Read, like and vote rewards: items, points, currency |
 | `Polls.AllowVoteChange` | `true` | Players can change their vote |
+| `Reminders.MinutesBefore` | `5` | When REMIND ME sends its reminder, in minutes before the countdown ends |
 
 Every option is explained in the documentation (`PLUGIN_DOCS.md`).
 
@@ -172,8 +181,8 @@ Every option is explained in the documentation (`PLUGIN_DOCS.md`).
 
 | Plugin | When you need it |
 |---|---|
-| ServerRewards | For RP as a read or like reward |
-| Economics | For currency as a read or like reward |
+| ServerRewards | For RP as a read, like or vote reward |
+| Economics | For currency as a read, like or vote reward |
 | Notify | Only if you turn on `UseNotifyPlugin` |
 | ImageLibrary | Optional, recommended: pictures are stored once and sent by id; list thumbnails need it |
 
@@ -181,18 +190,18 @@ None of them is required.
 
 ### For developers
 
-Seven hooks (`OnNewsBroadcast`, `OnNewsEdited`, `OnNewsDeleted`, `OnNewsRead`, `OnNewsLiked`, `OnNewsPollVote`, `OnNewsPollClosed`) with plain dictionary payloads, and methods to post from your own plugin:
+Eight hooks (`OnNewsBroadcast`, `OnNewsEdited`, `OnNewsDeleted`, `OnNewsRead`, `OnNewsLiked`, `OnNewsPollVote`, `OnNewsPollClosed`, `OnNewsConfirmed`) with plain dictionary payloads, and methods to post from your own plugin:
 
 ```csharp
 NewsBroadcaster?.Call("API_PostNews", "Airdrop event", "Starts in 10 minutes!", "Event");
 ```
 
-Also `API_CreateNews` (polls, groups, countdowns, drafts), `API_DeleteNews`, `API_GetNews`, `API_GetNewsList`, `API_GetUnreadCount` and `API_ShowNews`.
+Also `API_CreateNews` (polls, groups, countdowns, drafts, must-read, a time to publish or the next wipe), `API_DeleteNews`, `API_GetNews`, `API_GetNewsList`, `API_GetUnreadCount` and `API_ShowNews`.
 
 ### Good to know
 
 - Rust shows only direct links to PNG or JPG pictures. The editor tells you when a link will not work.
-- A post cannot be scheduled for a set time; save it as a draft and publish it when it is time (in game or with `news.publish`).
+- Wipe posts go live when the server starts on a new map save. `news.wipe` publishes them by hand.
 - Polls are single choice.
 
 ### Support
@@ -205,7 +214,7 @@ Message me here or on Discord: **YOUR DISCORD NAME**. Tell me your Rust and Oxid
 
 **1.0.0** — First release.
 
-Popups and toasts, polls with timers, event countdowns, archive with filters, search and unread tracking, likes, read and like rewards, drafts, copy post, posts for one group, auto-delete, News Management dashboard, editor with preview and autosave, six themes, Discord webhook, console commands, hooks and API methods for other plugins.
+Popups and toasts, polls with timers, event countdowns with reminders, scheduled posts, wipe posts that publish themselves, must-read posts, archive with filters, search and unread tracking, likes, read, like and vote rewards, drafts, copy post, posts for one group, auto-delete, News Management dashboard, editor with preview and autosave, six themes, Discord webhook, console commands, hooks and API methods for other plugins.
 
 ---
 
@@ -213,22 +222,22 @@ Popups and toasts, polls with timers, event countdowns, archive with filters, se
 
 Put this in the message to the reviewers if the form has a field for it. It answers what a reviewer usually has to work out from the code.
 
-- **What it is:** one C# file, one class (`Oxide.Plugins.NewsBroadcaster : RustPlugin`), about 5,700 lines. No LINQ; temporary lists come from `Facepunch.Pool`. No `System.IO`, `System.Net`, reflection or threads.
+- **What it is:** one C# file, one class (`Oxide.Plugins.NewsBroadcaster : RustPlugin`), about 6,200 lines. No LINQ; temporary lists come from `Facepunch.Pool`. No `System.IO`, `System.Net`, reflection or threads.
 - **Network:** the only outgoing request is the Discord webhook, to the URL the server owner puts in the config, through Oxide's `webrequest`. Nothing else is contacted. No licence check, no telemetry, no code is downloaded.
 - **Files:** it writes its own config, lang and four data files (`oxide/data/NewsBroadcaster/News.json`, `Activity.json`, `Players.json`, `Autosaves.json`) through Oxide. At startup it stores eight small PNGs (rounded corners, drawn in code) in the server's `FileStorage`.
-- **Server load:** no per-tick or per-frame hooks and no repeating timer. One one-shot timer waits for the next auto-delete or poll closing; when nothing is scheduled, none runs. Likes, reads, votes, paid rewards and editor autosaves are written together with a 15-second delay, and on server save and unload. UI is sent only when a player clicks: an archive page is about 160 elements (about 100 with `RoundedCorners` off), and page, filter and search clicks redraw at most once every 0.4 seconds per player.
+- **Server load:** no per-tick or per-frame hooks and no repeating timer. One one-shot timer waits for the next auto-delete, poll closing, scheduled post or reminder; when nothing is scheduled, none runs. Likes, reads, votes, confirmations, reminders, paid rewards and editor autosaves are written together with a 15-second delay, and on server save and unload. UI is sent only when a player clicks: an archive page is about 160 elements (about 100 with `RoundedCorners` off), and page, filter and search clicks redraw at most once every 0.4 seconds per player.
 - **Config and data:** the plain Oxide shape (`ReadObject`, `WriteObject`). No migrations: files from the earlier builds are not converted.
-- **Hooks used:** `Init`, `OnServerInitialized`, `OnPluginLoaded`, `OnServerSave`, `OnPlayerSleepEnded`, `OnPlayerDisconnected`, `Unload`.
+- **Hooks used:** `Init`, `OnServerInitialized`, `OnPluginLoaded`, `OnServerSave`, `OnNewSave` (a map wipe publishes the posts that wait for it), `OnPlayerSleepEnded`, `OnPlayerDisconnected`, `Unload`.
 - **Permissions:** `newsbroadcaster.view` and `newsbroadcaster.admin`. Every admin command checks the permission on the server, and every player-facing command checks whether that player may see the post.
 - **Optional plugins** (`ImageLibrary`, `Notify`, `ServerRewards`, `Economics`) are null-checked and `IsLoaded`-checked before each call.
-- **Tested:** compiled as C# 6 and C# 7 against the .NET Framework 4.8 API with stand-ins for the Oxide and Rust types, and run through 483 automated checks (commands, permissions, config and data loading, UI tree and element counts, cleanup on disconnect and unload), including every console command called with junk arguments by the console, a player without permission, a player and an admin, and every screen under two dozen bad config values.
+- **Tested:** compiled as C# 6 and C# 7 against the .NET Framework 4.8 API with stand-ins for the Oxide and Rust types, and run through 607 automated checks (commands, permissions, config and data loading, UI tree and element counts, cleanup on disconnect and unload), including every console command called with junk arguments by the console, a player without permission, a player and an admin, and every screen under more than two dozen bad config values.
 
 ---
 
 ## Before you press submit
 
 1. **Load it on your own server once** (`oxide.reload NewsBroadcaster`). The automated checks use stand-ins for the game, and RogueDepot compiles uploads against the real Rust and Oxide files. A real load is the only proof that it compiles there.
-2. Click through it in game: post with `news.show`, open `/news`, vote in a poll, open `/news admin`, write a post, close the game mid-post and check the UNSAVED bar when you are back.
+2. Click through it in game: post with `news.show`, open `/news`, vote in a poll, open `/news admin`, write a post, close the game mid-post and check the UNSAVED bar when you are back. Schedule a post a minute ahead, save one for every wipe and run `news.wipe`. `tools/ingame-test/README.md` has a full round.
 3. Read the creator agreement on the site before you list. It says you must be able to explain how the plugin works and support it for buyers. `PLUGIN_DOCS.md` and `new-joiner-architecture.tour` are the places to look things up.
 4. Replace **YOUR DISCORD NAME** in the Support section.
 5. Decide on Carbon (see Basics) and on the price.
