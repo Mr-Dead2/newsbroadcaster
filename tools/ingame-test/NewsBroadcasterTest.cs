@@ -20,7 +20,7 @@ namespace Oxide.Plugins
 
         private const string Author = "NBTEST";
         private const string DataFile = "NewsBroadcasterTest";
-        private static readonly string[] HookKeys = { "id", "title", "author", "type", "timestamp", "date", "text", "imageUrl", "likes", "pinned", "pollOptions", "pollVotes", "group", "expiresAt", "pollEndsAt", "countdownTo" };
+        private static readonly string[] HookKeys = { "id", "title", "author", "type", "timestamp", "date", "text", "imageUrl", "likes", "pinned", "pollOptions", "pollVotes", "group", "expiresAt", "pollEndsAt", "countdownTo", "draft", "schedule", "publishAt", "mustRead", "confirmations", "reminders" };
 
         private TestConfig config;
         private TestData data;
@@ -185,6 +185,10 @@ namespace Oxide.Plugins
                 "  nbtest.countdown [sec]     a post whose countdown ends in sec seconds (default 90), shown to everyone online",
                 "  nbtest.poll [hours]        a poll that closes after hours (default 1), shown to everyone online",
                 "  nbtest.group               a post only the test group sees (creates the group)",
+                "  nbtest.mustread            a must-read post: it opens on join until you press I HAVE READ THIS",
+                "  nbtest.schedule [sec]      a draft that goes live by itself in sec seconds (default 60), with a toast",
+                "  nbtest.wipe                two drafts that wait for the map wipe (next wipe, every wipe); news.wipe publishes them",
+                "  nbtest.remind [min]        a countdown that ends in min minutes (default 7), to try REMIND ME",
                 "  nbtest.flood [n] [sec]     n posts, one every sec seconds, with toasts (default 5 every 2 s)",
                 "  nbtest.show [player] [id]  open a post for a player (default: you, newest post)",
                 "  nbtest.unread [player]     unread count of a player",
@@ -314,6 +318,41 @@ namespace Oxide.Plugins
             Reply(arg, id == null ? "nbtest.group: not created." : $"nbtest.group: created for group '{group}'. Add a test player: oxide.usergroup add <name> {group}   remove: oxide.usergroup remove <name> {group}");
         }
 
+        [ConsoleCommand("nbtest.mustread")]
+        private void CmdMustRead(ConsoleSystem.Arg arg)
+        {
+            if (!Ready(arg)) return;
+            string id = Create(new Dictionary<string, object> { ["title"] = "Server rules (must read)", ["type"] = "Warning", ["mustRead"] = true, ["text"] = Lines("A must-read post. It opens when you join, before anything else, until you press I HAVE READ THIS.", "", "1. No cheating or exploiting.", "2. Group limit: 4 players."), ["notify"] = true });
+            Reply(arg, id == null ? "nbtest.mustread: not created." : $"nbtest.mustread: created ({id}). Disconnect and reconnect: it opens on join and stays until you press I HAVE READ THIS. News Management counts the confirmations.");
+        }
+
+        [ConsoleCommand("nbtest.schedule")]
+        private void CmdSchedule(ConsoleSystem.Arg arg)
+        {
+            if (!Ready(arg)) return;
+            int seconds = Math.Max(5, Math.Min(86400, arg.GetInt(0, 60)));
+            string id = Create(new Dictionary<string, object> { ["title"] = $"Scheduled test ({seconds} s)", ["type"] = "Update", ["publishAt"] = DateTime.UtcNow.AddSeconds(seconds), ["text"] = "This post was a draft and went live by itself at its time.", ["notify"] = true });
+            Reply(arg, id == null ? "nbtest.schedule: not created." : $"nbtest.schedule: a draft that goes live in {seconds} s with a toast ({id}). Until then News Management shows it with PUBLISHES IN.");
+        }
+
+        [ConsoleCommand("nbtest.wipe")]
+        private void CmdWipe(ConsoleSystem.Arg arg)
+        {
+            if (!Ready(arg)) return;
+            string next = Create(new Dictionary<string, object> { ["title"] = "Wipe test: next wipe only", ["type"] = "Event", ["onWipe"] = "next", ["text"] = "Published once, by the first wipe after nbtest.wipe.", ["notify"] = true });
+            string every = Create(new Dictionary<string, object> { ["title"] = "Fresh wipe on {server}", ["type"] = "Event", ["onWipe"] = "every", ["pinned"] = true, ["imageUrl"] = Picture(0), ["text"] = Lines("Seed {seed}, map size {size}, wiped on {date}.", "", "A copy of this template goes live after every wipe. The template stays a draft."), ["notify"] = true });
+            Reply(arg, next == null || every == null ? "nbtest.wipe: not created." : "nbtest.wipe: two drafts wait for the map wipe: one for the next wipe only, one template for every wipe. Run news.wipe to publish them as a wipe would: the template's copy has {server} {seed} {size} {date} filled in. Run news.wipe again: only the template makes a new copy, and the older copy is unpinned.");
+        }
+
+        [ConsoleCommand("nbtest.remind")]
+        private void CmdRemind(ConsoleSystem.Arg arg)
+        {
+            if (!Ready(arg)) return;
+            int minutes = Math.Max(1, Math.Min(1440, arg.GetInt(0, 7)));
+            string id = Create(new Dictionary<string, object> { ["title"] = $"Reminder test ({minutes} min)", ["type"] = "Event", ["countdownTo"] = DateTime.UtcNow.AddMinutes(minutes), ["countdownLabel"] = "Event starts in", ["text"] = "Press REMIND ME next to the countdown, then close the pop-up.", ["notify"] = true });
+            Reply(arg, id == null ? "nbtest.remind: not created." : $"nbtest.remind: a countdown that ends in {minutes} min ({id}). Open it and press REMIND ME. The reminder comes 'Minutes before' (config, default 5) before the end: {Math.Max(0, minutes - 5)} min from now with the default. With that much time or less left, REMIND ME is not offered.");
+        }
+
         [ConsoleCommand("nbtest.flood")]
         private void CmdFlood(ConsoleSystem.Arg arg)
         {
@@ -368,6 +407,8 @@ namespace Oxide.Plugins
                 sb.Append($"  {Value(post, "id")}  [{Value(post, "type")}] {Short(Value(post, "title"), 50)}  likes {Value(post, "likes")}, votes {Value(post, "pollVotes")}");
                 if (Value(post, "pinned") == "True") sb.Append(", pinned");
                 if (Value(post, "group").Length > 0) sb.Append(", group " + Value(post, "group"));
+                if (Value(post, "mustRead") == "True") sb.Append($", must read ({Value(post, "confirmations")} confirmed)");
+                if (Value(post, "reminders") != "0" && Value(post, "reminders").Length > 0) sb.Append($", {Value(post, "reminders")} reminder(s) set");
                 if (data.CreatedIds.Contains(Value(post, "id"))) sb.Append(", test post");
                 sb.Append('\n');
             }
@@ -475,6 +516,22 @@ namespace Oxide.Plugins
             check(draft != null && !draftListed && !hooksSeen.Contains("OnNewsBroadcast:" + draft), "a draft is stored, not listed for players, not broadcast");
             if (player != null) check(!Show(player, draft), "a draft can't be opened by API_ShowNews");
 
+            string scheduled = Create(new Dictionary<string, object> { ["title"] = "nbtest scheduled", ["publishAt"] = DateTime.UtcNow.AddHours(1) });
+            made.Add(scheduled);
+            var scheduledPost = Get(scheduled);
+            long publishAt = scheduledPost != null && scheduledPost.ContainsKey("publishAt") ? Convert.ToInt64(scheduledPost["publishAt"]) : 0;
+            check(Value(scheduledPost, "draft") == "True" && Value(scheduledPost, "schedule") == "time" && Math.Abs(publishAt - (now + TimeSpan.TicksPerHour)) < TimeSpan.TicksPerMinute && !hooksSeen.Contains("OnNewsBroadcast:" + scheduled), "publishAt one hour ahead: a draft that waits for its time, not broadcast yet");
+
+            string wipe = Create(new Dictionary<string, object> { ["title"] = "nbtest wipe {seed}", ["onWipe"] = "every" });
+            made.Add(wipe);
+            var wipePost = Get(wipe);
+            check(Value(wipePost, "draft") == "True" && Value(wipePost, "schedule") == "everyWipe" && Value(wipePost, "title") == "nbtest wipe {seed}", "onWipe every: a template that waits for the wipe, with its placeholders kept until a copy goes live");
+
+            string rules = Create(new Dictionary<string, object> { ["title"] = "nbtest must read", ["mustRead"] = true });
+            made.Add(rules);
+            var rulesPost = Get(rules);
+            check(Value(rulesPost, "mustRead") == "True" && Value(rulesPost, "confirmations") == "0" && Value(rulesPost, "draft") == "False" && Value(rulesPost, "schedule") == "none", "mustRead is stored, nobody has confirmed it yet");
+
             string poll = Create(new Dictionary<string, object> { ["title"] = "nbtest poll", ["pollOptions"] = new[] { "A", "B", " ", "C" }, ["pollHours"] = 2 });
             made.Add(poll);
             var pollPost = Get(poll);
@@ -487,7 +544,7 @@ namespace Oxide.Plugins
             string countdown = Create(new Dictionary<string, object> { ["title"] = "nbtest countdown", ["countdownTo"] = target, ["countdownLabel"] = "Starts in" });
             made.Add(countdown);
             var countdownPost = Get(countdown);
-            check(countdownPost != null && Math.Abs(Convert.ToInt64(countdownPost["countdownTo"]) - target.Ticks) < TimeSpan.TicksPerSecond, "countdownTo is stored as UTC ticks");
+            check(countdownPost != null && Math.Abs(Convert.ToInt64(countdownPost["countdownTo"]) - target.Ticks) < TimeSpan.TicksPerSecond && Value(countdownPost, "reminders") == "0", "countdownTo is stored as UTC ticks, nobody asked for a reminder yet");
 
             string noGroup = Create(new Dictionary<string, object> { ["title"] = "nbtest bad group", ["group"] = "nbtest_group_that_does_not_exist" });
             check(noGroup == null, "a post for a group that does not exist is refused (NewsBroadcaster prints a warning: expected)");
@@ -562,6 +619,7 @@ namespace Oxide.Plugins
         private void OnNewsRead(BasePlayer player, Dictionary<string, object> post) => Seen("OnNewsRead", post, ", by " + player?.displayName);
         private void OnNewsLiked(BasePlayer player, Dictionary<string, object> post, bool liked) => Seen("OnNewsLiked", post, (liked ? ", liked by " : ", unliked by ") + player?.displayName);
         private void OnNewsPollVote(BasePlayer player, Dictionary<string, object> post, int option) => Seen("OnNewsPollVote", post, $", {player?.displayName} voted option {option}");
+        private void OnNewsConfirmed(BasePlayer player, Dictionary<string, object> post) => Seen("OnNewsConfirmed", post, $", confirmed by {player?.displayName} ({Value(post, "confirmations")} so far)");
         #endregion
     }
 }

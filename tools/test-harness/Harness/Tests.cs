@@ -1947,8 +1947,10 @@ static class Tests
         int beforeWipeCommand = H.Announcements.Count;
         H.Console(player, "news.wipe");
         Check(H.Announcements.Count == beforeWipeCommand, "players can't run news.wipe");
+        int wipeLogLines = Sim.LogLines.Count(l => l.Contains("Map wipe:"));
         H.Console(null, "news.wipe");
         Check(Sim.ConsoleReplies.Last() == "Published 1 post(s) that were waiting for a wipe." && H.Announcements.Count == beforeWipeCommand + 1, "news.wipe does the same by hand (for a wipe the server did not notice)");
+        Check(Sim.LogLines.Count(l => l.Contains("Map wipe:")) == wipeLogLines, "...and answers once, without the log line of a real wipe");
         H.Console(null, $"news.delete {H.Id(template)}");
         H.Console(null, "news.wipe");
         Check(Sim.ConsoleReplies.Last() == "No drafts are waiting for a wipe.", "...and says so when nothing waits");
@@ -2220,8 +2222,40 @@ static class Tests
         nbtest(admin, "nbtest.flood 3 1");
         Sim.Advance(5);
         Check(H.Announcements.Count == beforeFlood + 3 && player.net != null && H.Live(player).Count(e => (string)e["parent"] == "Hud") <= 1, "nbtest.flood sends its posts on a timer, toasts replace each other");
-        Check(nbtest(admin, "nbtest.clear").Contains("test posts deleted") && H.Announcements.Count == 0, "nbtest.clear deletes every test post (drafts included)");
-        foreach (var unknownCommand in new[] { "nbtest.show nobody", "nbtest.unread nobody", "nbtest.show Survivor not-an-id", "nbtest.long -5", "nbtest.countdown -1", "nbtest.flood 999 0", "nbtest.poll -3" })
+        H.Console(player, "news.close.notif");
+        Check(nbtest(admin, "nbtest.mustread").Contains("created"), "nbtest.mustread makes a must-read post");
+        H.Console(player, "news.close.notif");
+        H.Call("OnPlayerDisconnected", player, "bye");
+        H.Call("OnPlayerSleepEnded", player);
+        Sim.Advance(2.5);
+        Check(UiOpen(player) && H.Texts(player).Contains("I HAVE READ THIS"), "...which opens when the player joins");
+        nbtest(admin, "nbtest.hooks on");
+        H.Console(player, $"news.ack {H.Id(H.AnnByTitle("Server rules (must read)"))}");
+        Check(Sim.LogLines.Any(l => l.Contains("hook OnNewsConfirmed") && l.Contains("confirmed by Survivor (1 so far)") && !l.Contains("MISSING")), "nbtest.hooks logs OnNewsConfirmed with a full payload");
+        nbtest(admin, "nbtest.hooks off");
+        H.Console(player, "news.close");
+        Check(nbtest(admin, "nbtest.schedule 5").Contains("goes live in 5 s"), "nbtest.schedule makes a scheduled draft");
+        var scheduledTest = H.AnnByTitle("Scheduled test (5 s)");
+        Check(scheduledTest != null && (bool)H.AGet(scheduledTest, "Draft"), "...which waits as a draft");
+        H.ASet(scheduledTest, "PublishAt", DateTime.UtcNow.Ticks - 1);
+        Sim.Advance(6);
+        Check(!(bool)H.AGet(scheduledTest, "Draft") && ToastOpen(player), "...and goes live by itself with a toast");
+        H.Console(player, "news.close.notif");
+        Check(nbtest(admin, "nbtest.wipe").Contains("two drafts wait"), "nbtest.wipe makes two drafts that wait for the wipe");
+        int beforeTestWipe = H.Announcements.Count;
+        H.Console(null, "news.wipe");
+        var testWipeCopy = H.AnnByTitle("Fresh wipe on My Untitled Rust Server");
+        Check(Sim.ConsoleReplies.Last().Contains("Published 2 post(s)") && H.Announcements.Count == beforeTestWipe + 1 && testWipeCopy != null && ((string)H.AGet(testWipeCopy, "Text")).StartsWith("Seed 1337, map size 4500, wiped on 2") && (bool)H.AGet(testWipeCopy, "Pinned"),
+            "news.wipe publishes them, the template's copy with its placeholders filled in");
+        H.Console(null, "news.wipe");
+        Check(Sim.ConsoleReplies.Last().Contains("Published 1 post(s)") && H.Announcements.Count == beforeTestWipe + 2 && !(bool)H.AGet(testWipeCopy, "Pinned"), "...a second time only the template makes a copy, and the older copy is unpinned");
+        H.Console(player, "news.close.notif");
+        Check(nbtest(admin, "nbtest.remind").Contains("ends in 7 min"), "nbtest.remind makes a countdown");
+        H.Console(player, $"news.view {H.Id(H.AnnByTitle("Reminder test (7 min)"))}");
+        Check(H.HasElement(player, "NewsBroadcasterUI.Remind") && CuiWarnings().Count == 0, "...that offers REMIND ME");
+        H.Console(player, "news.close");
+        Check(nbtest(admin, "nbtest.clear").Contains("test posts deleted") && H.Announcements.Count == 0, "nbtest.clear deletes every test post (drafts and wipe copies included)");
+        foreach (var unknownCommand in new[] { "nbtest.show nobody", "nbtest.unread nobody", "nbtest.show Survivor not-an-id", "nbtest.long -5", "nbtest.countdown -1", "nbtest.flood 999 0", "nbtest.poll -3", "nbtest.schedule -5", "nbtest.schedule 99999999", "nbtest.remind 0", "nbtest.remind 99999" })
             nbtest(admin, unknownCommand);
         Sim.Advance(20);
         nbtest(admin, "nbtest.clear");

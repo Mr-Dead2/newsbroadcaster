@@ -1434,7 +1434,7 @@ namespace Oxide.Plugins
             if (mapWiped)
             {
                 mapWiped = false;
-                PublishWipePosts();
+                PublishAfterWipe();
             }
             if (ImageLibrary == null || !ImageLibrary.IsLoaded)
                 PrintWarning("ImageLibrary is not loaded: thumbnails in the lists are left out and each player downloads a pop-up picture again every time it is shown. Install ImageLibrary to have pictures stored once.");
@@ -1442,8 +1442,14 @@ namespace Oxide.Plugins
 
         private void OnNewSave(string filename)
         {
-            if (serverReady) PublishWipePosts();
+            if (serverReady) PublishAfterWipe();
             else mapWiped = true;
+        }
+
+        private void PublishAfterWipe()
+        {
+            int count = PublishWipePosts();
+            if (count > 0) Puts($"Map wipe: published {count} post(s) that were waiting for it.");
         }
 
         private static bool HasExpiry(Announcement ann) => !ann.Draft && ann.ExpiresAt > 0;
@@ -2021,7 +2027,6 @@ namespace Oxide.Plugins
             int count = due.Count, reached;
             foreach (var draft in due) Release(draft, out reached);
             Pool.FreeUnmanaged(ref due);
-            if (count > 0) Puts($"Map wipe: published {count} post(s) that were waiting for it.");
             return count;
         }
 
