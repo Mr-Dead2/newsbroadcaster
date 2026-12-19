@@ -1495,7 +1495,8 @@ namespace Oxide.Plugins
             {
                 due.Sort(ByPublishAt);
                 int reached;
-                foreach (var draft in due) Release(draft, out reached);
+                foreach (var draft in due)
+                    if (HasPublishTimer(draft) && announcements.Contains(draft)) Release(draft, out reached);
                 Pool.FreeUnmanaged(ref due);
             }
             ScheduleNextCheck();
@@ -2024,8 +2025,13 @@ namespace Oxide.Plugins
             for (int i = announcements.Count - 1; i >= 0; i--)
                 if (WaitsForWipe(announcements[i])) due.Add(announcements[i]);
 
-            int count = due.Count, reached;
-            foreach (var draft in due) Release(draft, out reached);
+            int count = 0, reached;
+            foreach (var draft in due)
+            {
+                if (!WaitsForWipe(draft) || !announcements.Contains(draft)) continue;
+                Release(draft, out reached);
+                count++;
+            }
             Pool.FreeUnmanaged(ref due);
             return count;
         }

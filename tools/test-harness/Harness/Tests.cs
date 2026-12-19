@@ -9,6 +9,20 @@ class FakePlugin : Oxide.Core.Plugins.Plugin
     protected override object OnCallHook(string hook, object[] args) { Calls.Add((hook, args)); return Handler(hook, args); }
 }
 
+// Another plugin that answers the first post going live by deleting one waiting draft and publishing another.
+class BatchMeddler
+{
+    public string DeleteId, PublishId;
+    public bool Fired;
+    void OnNewsBroadcast(Dictionary<string, object> post)
+    {
+        if (Fired) return;
+        Fired = true;
+        H.Call("API_DeleteNews", DeleteId);
+        H.Console(null, "news.publish " + PublishId);
+    }
+}
+
 static class Tests
 {
     static int pass, fail;
@@ -1890,6 +1904,20 @@ static class Tests
             "after a restart, a time that passed while the server was down publishes at once; the rest waits (an unknown schedule value is a plain draft)");
         Check(nextCheck() != null && nextCheck().Delay > 1790f && nextCheck().Delay <= 1800f, "...and the timer waits for the next one");
 
+        Func<string, int> broadcastsOf = id => Sim.Hooks.Count(h => h.Key == "OnNewsBroadcast" && (string)((Dictionary<string, object>)h.Value[0])["id"] == id);
+        long dueA = DateTime.UtcNow.Ticks - 3 * TimeSpan.TicksPerMinute;
+        var meddler = new BatchMeddler { DeleteId = "b", PublishId = "c" };
+        Fresh(preBoot: () =>
+        {
+            Sim.HookListeners.Add(meddler);
+            Sim.DataFiles[NewsJson] = @"{ ""Announcements"": [
+                { ""Id"": ""c"", ""Title"": ""Third due"", ""Text"": ""x"", ""Timestamp"": 3000, ""Draft"": true, ""Schedule"": 1, ""PublishAt"": " + (dueA + 2 * TimeSpan.TicksPerMinute) + @" },
+                { ""Id"": ""b"", ""Title"": ""Second due"", ""Text"": ""x"", ""Timestamp"": 2000, ""Draft"": true, ""Schedule"": 1, ""PublishAt"": " + (dueA + TimeSpan.TicksPerMinute) + @" },
+                { ""Id"": ""a"", ""Title"": ""First due"", ""Text"": ""x"", ""Timestamp"": 1000, ""Draft"": true, ""Schedule"": 1, ""PublishAt"": " + dueA + @" } ] }";
+        });
+        Check(meddler.Fired && H.AnnByTitle("Second due") == null && broadcastsOf("b") == 0 && broadcastsOf("a") == 1 && broadcastsOf("c") == 1 && !(bool)H.AGet(H.AnnByTitle("Third due"), "Draft") && H.Announcements.Count == 2,
+            "a plugin that deletes or publishes a waiting draft while a batch goes live: the deleted one stays deleted, none goes out twice");
+
         // ---------------------------------------------------------------
         Section("Wipe posts");
         Fresh();
@@ -1969,6 +1997,19 @@ static class Tests
             "a restart on a new map (OnNewSave, then OnServerInitialized) publishes the post that waited for it");
         Check(H.Announcements.Count == 4 && (string)H.AGet(Ann0, "Text") == "Seed 1337" && (string)H.AGet(Ann0, "WipeTemplate") == "tpl" && (bool)H.AGet(H.Announcements.Cast<object>().First(a => H.Id(a) == "tpl"), "Draft") && Sim.LogLines.Any(l => l.Contains("Map wipe: published 2 post(s)")),
             "...and a copy of the template");
+
+        var wipeMeddler = new BatchMeddler { DeleteId = "w2", PublishId = "w1" };
+        Fresh(preBoot: () =>
+        {
+            Sim.HookListeners.Add(wipeMeddler);
+            Sim.DataFiles[NewsJson] = @"{ ""Announcements"": [
+                { ""Id"": ""w1"", ""Title"": ""Wipe one"", ""Text"": ""x"", ""Timestamp"": 3000, ""Draft"": true, ""Schedule"": 2 },
+                { ""Id"": ""w2"", ""Title"": ""Wipe two"", ""Text"": ""x"", ""Timestamp"": 2000, ""Draft"": true, ""Schedule"": 2 },
+                { ""Id"": ""w3"", ""Title"": ""Wipe three"", ""Text"": ""x"", ""Timestamp"": 1000, ""Draft"": true, ""Schedule"": 2 } ] }";
+        });
+        H.Console(null, "news.wipe");
+        Check(wipeMeddler.Fired && H.AnnByTitle("Wipe two") == null && broadcastsOf("w2") == 0 && broadcastsOf("w1") == 1 && broadcastsOf("w3") == 1 && Sim.ConsoleReplies.Last() == "Published 1 post(s) that were waiting for a wipe.",
+            "...the same on a wipe, and news.wipe counts only what it published itself");
 
         // ---------------------------------------------------------------
         Section("Event reminders");
