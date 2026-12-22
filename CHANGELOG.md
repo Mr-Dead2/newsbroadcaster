@@ -1,5 +1,56 @@
 # Changelog
 
+## 1.1.0
+
+Scheduled posts, smoother menus and many fixes. Replace the plugin file and reload it: the config, data and language files of 1.0.0 are used as they are.
+
+#### Scheduled posts
+- **Posts that publish themselves.** Type a time in the editor's new **PUBLISH AT** field: `19:00`, `7pm`, `thu 19:00`, `2d 4h` or `2026-11-12 19:00`. The line below it says which day and time that is, and the main button becomes **SCHEDULE ANNOUNCEMENT**.
+- **REPEAT:** every day, every week, every 2 weeks or every month. Each time a new copy goes live with its own likes, reads and votes. **EVERY MONTH** keeps the weekday, so a post on the first Thursday comes back every first Thursday, like Rust's forced wipe.
+- A scheduled post is a draft until its time: players don't see it. News Management shows it as `SCHEDULED` with `PUBLISHES IN 2D 4H`.
+- **NOTIFY ONLINE PLAYERS** and **POST TO DISCORD** count when the post goes live. Drafts remember both now, too.
+- If the server was off at that time, the post goes live when it starts. A repeating one goes live once, not once for every time it missed.
+- A countdown moves along with each repeat, and of a pinned repeating post only the newest copy stays pinned.
+- **Console:** `news.schedule <index|id> <time> [daily|weekly|2weeks|monthly]` schedules a draft, `news.schedule <index|id> off` stops it.
+- **Other plugins:** `publishAt` and `repeat` for `API_CreateNews`, and in the payload of `API_GetNews`.
+- **COUNTS DOWN TO** takes the same times, so `thu 19:00` and `7pm` work there as well.
+
+#### What you typed is never lost
+- **The ✕ in the editor keeps your post.** It sits next to "CHANGES ARE SAVED AUTOMATICALLY" but threw everything away, like CANCEL. Now it closes the editor, and News Management shows the post as UNSAVED. CANCEL still discards it.
+- **Starting another post no longer overwrites an unsaved one.** The first letter typed in a new post replaced the unsaved post for good. Now the unsaved one becomes a draft, and the chat says so.
+- **SAVE CHANGES on a post that was deleted meanwhile** (by another admin, auto-delete or the storage limit) keeps your text as a new post instead of dropping it.
+- After an edit, CANCEL or the theme picker, News Management opens on the page it was on, not on page 1.
+
+#### Smoother and lighter
+- **A click redraws only what it changed.** An option or type in the editor and a switch in the player settings draw themselves: 3 or 4 UI elements instead of 105. The text fields stay as they are meanwhile. Ticking a post in News Management draws that row and the footer (62 elements instead of 319).
+- **The panel stays when you click around.** Pages, filters, search, sorting and prev / next in a post swap only the content: about a quarter less data for an archive page, half the elements for the next post.
+- **Likes, reads and votes are saved faster.** Only posts that changed are put into text again. With 3000 readers on each of 50 posts a save takes about 3 ms instead of 9 on the test machine.
+
+#### Notifications and polls
+- **The toast shows while a menu is open.** It was drawn behind the archive, a post or the editor, where it could not be read or clicked. It now shows at the top of the screen, above the menu.
+- **A timed poll can be opened again.** Unticking CLOSE VOTING on a poll whose time had run out closed it again a second later and announced the result a second time, in chat and on Discord. Its timer now starts again.
+- A poll that closes is updated at once for players who have it open. They still saw the vote buttons, and a click did nothing.
+
+#### Formatted text (`<color>`, `<b>`, `<i>`, `<size>`)
+- Titles, archive rows, News Management, toasts and Discord show formatted posts as clean text. Titles showed their tags in capitals, a long text cut in an archive row could show half a tag, and Discord got every tag as typed.
+- A long text with bigger lines can be scrolled to its end.
+
+#### Console and other plugins
+- `news.show "Title" "" "Big server update"` posted "Big server" as an Update. An empty `""` for the picture works now, and so do quotes inside the text (`\"like this\"`) and real line breaks from RCON tools. `news.poll` takes an empty text.
+- `news.resend` on a draft says that it is a draft instead of "sent to 0 players".
+- The hook payload has two more keys: `pollResults` (votes per option, so a plugin can act on the winner in `OnNewsPollClosed`) and `draft`.
+- Pinning or deleting a draft fires no hook, as documented.
+- `countdownTo` given to `API_CreateNews` in ticks is stored exactly; it could be a few microseconds off.
+
+#### Smaller things
+- A draft that another admin published while you had it open: saving it notified everyone a second time. It is now saved as an edit of the live post, and the chat says so.
+- The editor, `news.show` and `news.poll` say when `StripLinksFromBody` took a link out of the text.
+- Clicking a post that was deleted meanwhile redraws the list. The click did nothing before (archive, prev / next and every button in News Management).
+- The type names (INFO, WARNING, ALERT, EVENT, UPDATE) are in the language file.
+- A read or like reward is not paid to a dead player, who would lose the items on respawn. It is paid the next time.
+- Reloading the plugin leaves nothing behind in the server's memory: a cache of numbers stayed there after every reload.
+- "1 VOTE" and "1 POST" instead of "1 VOTES" and "1 POSTS"; the `111/120` counter in the popup stays on one line.
+
 ## 1.0.0
 
 1.0.0 is the first release of the new NewsBroadcaster. It does not convert files from the earlier builds (numbered up to 1.2.0): if you ran one of those, remove `oxide/config/NewsBroadcaster.json` before you install it. Their data file, `oxide/data/NewsBroadcaster_Data.json`, is not read: 1.0.0 keeps its data in the folder `oxide/data/NewsBroadcaster/`, so delete the old file or keep it for reference. The language file can stay. The lists below say what is in it and what changed since those builds.

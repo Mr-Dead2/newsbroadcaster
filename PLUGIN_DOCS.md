@@ -1,7 +1,7 @@
 # NewsBroadcaster — Plugin Documentation
 
 **Plugin:** NewsBroadcaster  
-**Version:** 1.0.0  
+**Version:** 1.1.0  
 **Author:** DEDA  
 **Framework:** Oxide / uMod (Rust)
 
@@ -12,6 +12,21 @@
 NewsBroadcaster is a Rust server plugin that lets admins post rich in-game news announcements with a modern CUI (Client UI). Announcements have a title, an optional image, body text and a coloured type badge. Players get a notification toast when news is posted and can browse the archive at any time with `/news`.
 
 Requires **Oxide (uMod)**. Other plugins are only needed for the features that use them: **ServerRewards** for RP rewards, **Economics** for currency rewards and **Notify** if `UseNotifyPlugin` is on. **ImageLibrary** is optional (it caches post pictures). Discord posts only need a webhook URL. See [Requirements](#requirements).
+
+---
+
+## What's new in 1.1.0
+
+Scheduled posts, smoother menus and many fixes; the full list is in `CHANGELOG.md`. The config, data and language files of 1.0.0 are used as they are.
+
+- **Scheduled posts:** give a post a time (`thu 19:00`, `2d 4h`, a date) and it goes live by itself, once or every day, week, 2 weeks or month. See [Scheduled posts](#scheduled-posts).
+- The ✕ in the editor keeps your post as unsaved, an unsaved post becomes a draft when you start another one, and an edit of a post that was deleted meanwhile carries on as a new post.
+- Clicks redraw only what they change, so the editor, News Management, the archive and prev / next feel smoother, and likes, reads and votes are saved in about a third of the time.
+- The toast shows above an open menu instead of behind it.
+- A poll whose time ran out can be opened again, and players who have a poll open see it close.
+- Posts with colours, bold or bigger text look right everywhere (see [Formatting](#formatting)).
+- `news.show` takes `""` for no picture and quotes inside the text.
+- New payload keys `pollResults` and `draft`; type names are in the language file.
 
 ---
 
@@ -154,8 +169,9 @@ oxide.grant user <SteamID> newsbroadcaster.admin
 |---|---|---|
 | `news.show "Title" "ImageURL" "Body" [Type]` | Admin | Post a new announcement (notifies players, posts to Discord) |
 | `news.poll "Title" "Text" "Option 1\|Option 2\|..." [Type]` | Admin | Post an announcement with a poll (2–4 options separated by `\|`) |
-| `news.list` | Admin | List stored announcements with index, id, reads and likes (plus `[DRAFT]`, `[GROUP vip]`, delete and poll times) |
-| `news.publish <index\|id>` | Admin | Publish a draft (notifies players, posts to Discord) |
+| `news.list` | Admin | List stored announcements with index, id, reads and likes (plus `[DRAFT]`, `[SCHEDULED 2026-11-12 19:00, weekly]`, `[GROUP vip]`, delete and poll times) |
+| `news.publish <index\|id>` | Admin | Publish a draft now (notifies players and posts to Discord, unless that was switched off in the editor) |
+| `news.schedule <index\|id> <time> [repeat]` | Admin | Publish a draft at a set time, once or `daily`, `weekly`, `2weeks`, `monthly`. `off` instead of a time makes it a plain draft again. See [Scheduled posts](#scheduled-posts) |
 | `news.delete <index\|id>` | Admin | Delete an announcement |
 | `news.resend <index\|id>` | Admin | Re-send the notification for an announcement to online players |
 | `news.trigger <SteamID/Name> [index\|id]` | Admin | Force-show a popup to one player: the newest post they can see, or the one with that `news.list` index / id |
@@ -170,10 +186,11 @@ news.show "Server Update" "https://example.com/img.png" "The server has been upd
 news.show "Alert!" "-" "PvP zone closing in 10 minutes." Alert
 ```
 
-- Use `"-"` as the image URL to post without an image.
+- Use `"-"` or `""` as the image URL to post without an image.
+- Write `\"` for a quote inside the text.
 - Types: `Info`, `Warning`, `Alert`, `Event`, `Update` (case-insensitive, default `Info`). The type is only read when it is the last, unquoted word.
 - Use `\n` for a new line.
-- If the image link looks wrong (an imgur page, a Discord link, a GIF...), the console prints a warning after posting.
+- If the image link looks wrong (an imgur page, a Discord link, a GIF...) or a link was taken out of the text (`StripLinksFromBody`), the console says so after posting.
 
 ### Announcement types
 
@@ -187,6 +204,21 @@ news.show "Alert!" "-" "PvP zone closing in 10 minutes." Alert
 
 ---
 
+### Formatting
+
+The text of a post can use the game's formatting tags:
+
+| Tag | Example |
+|---|---|
+| Colour | `<color=#ff5555>red</color>` or `<color=orange>orange</color>` |
+| Bold, italic | `<b>bold</b>`, `<i>italic</i>` |
+| Size | `<size=22>a heading</size>` (normal text is 15) |
+
+- Write tags in lower case and close every one of them. The game reads a text's tags only when they all pair up; otherwise players see them as typed. **PREVIEW** shows it.
+- Titles are plain text: tags in a title are left out. Archive rows, News Management, toasts and Discord show the text without its tags.
+
+---
+
 ## The editor
 
 `/news admin` → **NEW ANNOUNCEMENT** (or **EDIT** / **COPY** on a row). The content is on the left, the settings on the right.
@@ -194,20 +226,22 @@ news.show "Alert!" "-" "PvP zone closing in 10 minutes." Alert
 | Control | What it does |
 |---|---|
 | Title / Image URL / Content body | Text fields. Enter (or `\n`) makes a new line in the body. An invalid image URL is rejected with a chat message |
-| Counters | `23 / 120` next to the title (yellow when the title starts to shrink, red at the limit) and the body's character count (yellow when players will need to scroll) |
+| Counters | `23 / 120` next to the title (yellow when the title starts to shrink, red at the limit) and the body's character count (yellow when players will need to scroll, or `LINKS WERE REMOVED` when `StripLinksFromBody` took one out) |
 | Image link check | Under the image field: `✓ Direct image link`, or a warning for imgur pages, Discord links (they expire), GIF / WEBP, or links that don't end in `.png` / `.jpg` |
 | Type chips | Pick one of the five types |
 | **PIN TO TOP** | Pin the post (same as the PIN button in the list) |
 | **NOTIFY ONLINE PLAYERS** | New posts and drafts: send the toast/popup to everyone who can see it (on by default). Edits: **RE-NOTIFY PLAYERS**, off by default |
 | **POST TO DISCORD** | New posts and drafts, shown when the Discord webhook is configured |
-| **ADD POLL** | Shows four poll option fields under the body. Fill 2–4 of them; empty ones are skipped. When editing a published poll, **CLOSE VOTING** stops new votes and announces the result. Turning **ADD POLL** off removes the poll and its votes |
+| **ADD POLL** | Shows four poll option fields under the body. Fill 2–4 of them; empty ones are skipped. When editing a published poll, **CLOSE VOTING** stops new votes and announces the result; untick it to open the poll again (if its time had run out, the timer starts again). Turning **ADD POLL** off removes the poll and its votes |
 | **WHO CAN SEE IT** | Click to step through `EVERYONE` and your Oxide groups (e.g. `VIP ONLY`) |
 | **AUTO-DELETE** | `NEVER`, or delete 1 / 3 / 7 / 14 / 30 days after publishing. When editing a live post, a new choice counts from now |
-| **COUNTDOWN TITLE / COUNTS DOWN TO** | A live timer in the popup, e.g. `WIPE IN` + `2d 4h`, `90m`, `19:00` (next time the server clock shows it) or `2026-11-12 19:00`. Times are server time; the line under the field shows when it ends |
+| **COUNTDOWN TITLE / COUNTS DOWN TO** | A live timer in the popup, e.g. `WIPE IN` + `2d 4h`, `90m`, `19:00` (next time the server clock shows it), `thu 19:00` or `2026-11-12 19:00`. Times are server time; the line under the field shows when it ends |
+| **PUBLISH AT / REPEAT** | New posts and drafts: publish at a set time, once or again and again. See [Scheduled posts](#scheduled-posts) |
 | **POLL CLOSES** | `MANUALLY`, or close the poll 1 / 6 / 12 hours or 1 / 3 / 7 days after publishing |
 | **PREVIEW** | Shows the popup exactly as players will see it. Nothing is published; **BACK TO EDITOR** returns with your draft intact |
 | **SAVE DRAFT** | New posts and drafts: save without publishing |
-| **PUBLISH / SAVE CHANGES** | A title is required |
+| **PUBLISH / SCHEDULE / SAVE CHANGES** | A title is required. With a time in **PUBLISH AT** the button is **SCHEDULE ANNOUNCEMENT** |
+| **✕** / **CANCEL** | ✕ closes the editor and keeps the post as unsaved (see [Editor autosave](#editor-autosave)). CANCEL throws it away |
 
 Editing keeps likes, reads and reward history, and adds an `EDITED` marker. A published post can't be turned back into a draft.
 
@@ -244,7 +278,8 @@ These are run by CUI buttons. They address announcements by their stable id, not
 | `news.editor.settype <Type>` | Set the type |
 | `news.editor.toggle <pin\|notify\|discord\|poll\|pollclosed\|audience\|expire\|polltimer>` | Editor options (the last three step through their choices) |
 | `news.editor.preview` / `news.editor.back` | Preview and return |
-| `news.editor.save` / `news.editor.savedraft` / `news.editor.cancel` | Publish or save changes / save as draft / cancel |
+| `news.editor.save` / `news.editor.savedraft` | Publish or save changes / save as draft |
+| `news.editor.close` / `news.editor.cancel` | Close the editor and keep the post as unsaved / throw it away |
 | `news.confirm.close` | Close a confirmation dialog |
 
 ---
@@ -320,7 +355,7 @@ The file is read as it is: your values and themes are kept, and options it does 
 | `ServerName` | `"SERVER NEWS"` | Label in the UI headers and the Discord embed |
 | `AnnouncementsPerPage` | `5` | Rows per archive / admin page. Keep it between 1 and 8 |
 | `MaxStoredAnnouncements` | `50` | Max posts kept. The oldest published, unpinned posts are removed first. Pinned posts, drafts and the newest post are never removed by this limit, so if pinned posts and drafts use it up, only the newest other post is kept (the console says so) |
-| `StripLinksFromBody` | `true` | Remove `http(s)://` and `www.` links from new post bodies (as the earlier builds did). Existing posts are never changed |
+| `StripLinksFromBody` | `true` | Remove `http(s)://` and `www.` links from new post bodies (as the earlier builds did). The editor and the console say when that happens. Existing posts are never changed |
 | `PopupImageFrame` | `"Tall"` | `"Tall"` fills the popup's left column (the classic look). `"Wide"` uses a 16:9 frame so widescreen images aren't stretched |
 | `ArchiveThumbnails` | `true` | Show image thumbnails in the archive and in News Management (needs ImageLibrary) |
 | `RoundedCorners` | `true` | Rounded, anti-aliased corners on panels, cards, the main button and the popup picture. `false` = square corners everywhere, and about 40% fewer UI elements per screen |
@@ -332,7 +367,7 @@ The file is read as it is: your values and themes are kept, and options it does 
 | `Enabled` | `true` | Show the toast for new posts. `false` = open the popup directly instead |
 | `UseNotifyPlugin` | `false` | Send the notification through the Notify plugin |
 | `NotifyType` | `0` | Notify plugin type index |
-| `Position` | `"TopRight"` | Toast position: `TopRight`, `TopLeft`, `TopCenter`, `BottomRight`, `BottomLeft` or `BottomCenter`. The bottom ones sit above the hotbar and health bars. Anything else is the top right corner |
+| `Position` | `"TopRight"` | Toast position: `TopRight`, `TopLeft`, `TopCenter`, `BottomRight`, `BottomLeft` or `BottomCenter`. The bottom ones sit above the hotbar and health bars. Anything else is the top right corner. While a player has a news menu open, their toast shows at the top centre, above the menu |
 | `OffsetX` / `OffsetY` | `0` | Nudge the toast (1280×720 reference units: +X right, +Y up), e.g. to clear another plugin's HUD |
 | `Duration` | `8` | Seconds the toast stays visible |
 | `NotificationSound` | loot drag fx | Sound prefab, played only for the receiving player. Empty = no sound |
@@ -390,7 +425,11 @@ Each theme has these `"R G B A"` (0–1) fields: `PanelBg`, `HeaderBg`, `Content
 
 ## Editor autosave
 
-From the first change on, what is in the editor is kept in `oxide/data/NewsBroadcaster/Autosaves.json` (written with the usual 15-second delay and on server save). **PUBLISH**, **SAVE DRAFT**, **SAVE CHANGES** and **CANCEL** end it. If the editor goes away any other way (disconnect, crash, server restart, plugin reload), News Management shows an **UNSAVED** bar with the title and how long ago it was changed: **CONTINUE EDITING** opens the editor as it was, **DISCARD** deletes it. If the post you were editing has been deleted meanwhile, it carries on as a new post. An autosave nobody comes back for is removed after 30 days.
+From the first change on, what is in the editor is kept in `oxide/data/NewsBroadcaster/Autosaves.json` (written with the usual 15-second delay and on server save). **PUBLISH**, **SAVE DRAFT**, **SAVE CHANGES** and **CANCEL** end it. If the editor goes away any other way (the **✕**, a disconnect, a crash, a server restart, a plugin reload), News Management shows an **UNSAVED** bar with the title and how long ago it was changed: **CONTINUE EDITING** opens the editor as it was, **DISCARD** deletes it.
+
+- Each admin has one autosave. If you start another post while one is waiting, the waiting one is saved as a draft at your first change, and the chat says so. (An unsaved edit whose title, text and picture are the same as the live post is dropped.)
+- If the post you were editing has been deleted meanwhile, your text carries on as a new post.
+- An autosave nobody comes back for is removed after 30 days.
 
 ## Pinned announcements
 
@@ -402,9 +441,50 @@ Tick the checkbox on admin rows (or **SELECT PAGE**, which takes the rows that a
 
 ## Drafts and copies
 
-**SAVE DRAFT** in the editor saves a post without publishing it. Drafts appear in News Management with a `DRAFT` badge and a **PUBLISH** button; players never see them (archive, popups, `/news latest`, unread counts), and they fire no hooks and post nothing to Discord until published. Publishing (editor, **PUBLISH** button or `news.publish`) works like a new post: it moves to the top, players are notified and the auto-delete / poll timers start. Drafts are never trimmed by `MaxStoredAnnouncements` and never auto-deleted.
+**SAVE DRAFT** in the editor saves a post without publishing it. Drafts appear in News Management with a `DRAFT` badge and a **PUBLISH** button; players never see them (archive, popups, `/news latest`, unread counts), and they fire no hooks (not when they are pinned or deleted either) and post nothing to Discord until published. Publishing (editor, **PUBLISH** button or `news.publish`) works like a new post: it moves to the top, players are notified and the auto-delete / poll timers start. A draft remembers how **NOTIFY ONLINE PLAYERS** and **POST TO DISCORD** were set when it was saved. Drafts are never trimmed by `MaxStoredAnnouncements` and never auto-deleted.
 
-**COPY** opens the editor with the content and settings of any post (title, image, text, type, audience, auto-delete, countdown, poll options without votes). Saving creates a new post; the original is untouched.
+**COPY** opens the editor with the content and settings of any post (title, image, text, type, audience, auto-delete, countdown, poll options without votes). Saving creates a new post; the original is untouched. A schedule is not copied.
+
+## Scheduled posts
+
+Type a time in **PUBLISH AT** and the post goes live by itself at that time:
+
+| You type | It goes live |
+|---|---|
+| `19:00` or `7pm` | The next time the server's clock shows it |
+| `thu 19:00`, `friday 7:30pm` | The next Thursday at 19:00 (today, if that is still ahead). English day names, three letters are enough |
+| `2d 4h`, `90m` | That long from now |
+| `2026-11-12 19:00`, `12.11.2026 19:00` | On that date |
+
+All times are the **server's** time, which is often not yours. The line under the field shows the server's clock while the field is empty, and the exact day and "in 2d 4h" once you typed something: check it before you save.
+
+Until then the post is a draft that knows its time: players don't see it, and News Management shows it (also under **DRAFTS**) with a `SCHEDULED` badge, the day it goes live and `PUBLISHES IN 2D 4H`. When it goes live it works like pressing **PUBLISH**: it moves to the top, `OnNewsBroadcast` fires, the auto-delete and poll timers start, and players and Discord get it if **NOTIFY ONLINE PLAYERS** and **POST TO DISCORD** were on. The server console prints a line.
+
+**REPEAT** publishes a new copy each time and keeps the schedule in News Management for the next one:
+
+| Repeat | When |
+|---|---|
+| `EVERY DAY` | The same time every day |
+| `EVERY WEEK`, `EVERY 2 WEEKS` | The same weekday and time |
+| `EVERY MONTH` | The same weekday of the month: from a first Thursday, every first Thursday (Rust's forced wipe). From a fifth one, the last of every month |
+
+- Each copy is a post of its own, with its own reads, likes, votes and rewards. Editing the schedule changes the next copies, not the ones that are live.
+- Copies stay in the archive like any post. Set **AUTO-DELETE** if a daily post should not fill it.
+- A countdown moves along: a post for Thursday 12:00 that counts down to 19:00 does the same a week later.
+- With **PIN TO TOP** the newest copy is pinned and the one before it is unpinned.
+- 19:00 stays 19:00 when the clocks change.
+
+**To change or stop it:** **EDIT** the row. Clear **PUBLISH AT** and press **SAVE DRAFT** to make it a plain draft. **PUBLISH** on the row puts it live now; for a repeating post that is an extra copy, and the schedule stays. **DEL** ends a series; its copies stay.
+
+**If the server is off** at that time, the post goes live when it starts again. A repeating post then goes live once, however many times it missed.
+
+From the console or RCON, for a draft you wrote in game (`news.list` shows its index):
+
+```
+news.schedule 0 thu 19:00 weekly
+news.schedule 0 2026-11-12 19:00
+news.schedule 0 off
+```
 
 ## Posts for one group
 
@@ -412,7 +492,7 @@ Tick the checkbox on admin rows (or **SELECT PAGE**, which takes the rows that a
 
 ## Auto-delete
 
-A post with **AUTO-DELETE** set is removed that many days after it was published, exactly like a delete (`OnNewsDeleted` fires). A timer is set for the moment the next post is due (no timer runs when nothing is scheduled); an expired post is hidden from players immediately either way. News Management shows `DELETES IN 2D 4H` on the row, and `news.list` prints the time.
+A post with **AUTO-DELETE** set is removed that many days after it was published, exactly like a delete (`OnNewsDeleted` fires). A timer is set for the moment the next post is due (no timer runs when nothing is waiting); an expired post is hidden from players immediately either way. News Management shows `DELETES IN 2D 4H` on the row, and `news.list` prints the time.
 
 ## Countdowns
 
@@ -446,12 +526,12 @@ Rust CUI can fade an element's graphic in when it appears (`FadeIn`) and out whe
 |---|---|
 | Opening any screen from nothing | Background fades in (0.25 s), then the content reveals top-to-bottom (0.15 s → 0.6 s) |
 | Switching screens (archive ↔ post, admin → editor) | The background and the mouse cursor stay; the new screen replaces the old one in one step and fades in briefly (about 0.2 s) |
-| Any click inside the same screen (filters, paging, prev/next, toggles, selection) | Instant redraw, nothing blinks |
+| Any click inside the same screen (filters, paging, prev/next, toggles, selection) | Instant, nothing blinks: the panel stays and only its content is swapped, or only the control that was clicked |
 | Toast | Fades in, fades out after `Notification.Duration` or when clicked |
 | Like / vote | Like button pops, result bars fade in; rest of the popup stays still |
+| Auto-closing popups | Live "CLOSES IN %TIME_LEFT%S" countdown |
 
 The menu's background layer, which also holds the mouse cursor, is created once when the menu opens and stays until it closes. Rust recentres the mouse whenever that layer is recreated, so keeping it means the cursor stays exactly where the player clicked.
-| Auto-closing popups | Live "CLOSES IN %TIME_LEFT%S" countdown |
 
 ## Read tracking
 
@@ -465,7 +545,7 @@ A poll is part of an announcement: the options appear in a block under the text 
 
 Editing a poll keeps existing votes: options keep their votes when you clear an empty slot in between, and votes for an option you delete are dropped. Discord posts list the poll options in an embed field.
 
-With **POLL CLOSES** set, the poll closes on its own after that time; the popup shows `CLOSES IN 5H 12M`. When a poll closes (by its timer or with **CLOSE VOTING**), `OnNewsPollClosed` fires and, with `Polls.AnnounceResults`, everyone online who can see the post gets the result in chat (`Poll closed: Map size - winner: 4250 (48%, 21 votes).`) and Discord gets a results embed.
+With **POLL CLOSES** set, the poll closes on its own after that time; the popup shows `CLOSES IN 5H 12M`. When a poll closes (by its timer or with **CLOSE VOTING**), `OnNewsPollClosed` fires and, with `Polls.AnnounceResults`, everyone online who can see the post gets the result in chat (`Poll closed: Map size - winner: 4250 (48%, 21 votes).`) and Discord gets a results embed. Players who have the poll open see it change to the result. An admin can open the poll again by unticking **CLOSE VOTING**: if its time had run out, the timer starts again from then, otherwise it keeps its end.
 
 ---
 
@@ -475,7 +555,7 @@ Other plugins can subscribe to these hooks. Payloads use plain types, so consume
 
 | Hook | Signature | When it fires |
 |---|---|---|
-| `OnNewsBroadcast` | `void OnNewsBroadcast(Dictionary<string, object> ann)` | A new announcement is published (console or editor) |
+| `OnNewsBroadcast` | `void OnNewsBroadcast(Dictionary<string, object> ann)` | A new announcement is published (console, editor, another plugin or by its schedule) |
 | `OnNewsEdited` | `void OnNewsEdited(Dictionary<string, object> ann)` | An announcement is edited, pinned or unpinned |
 | `OnNewsDeleted` | `void OnNewsDeleted(Dictionary<string, object> ann)` | An announcement is deleted (single, bulk, console) or trimmed by `MaxStoredAnnouncements` |
 | `OnNewsRead` | `void OnNewsRead(BasePlayer player, Dictionary<string, object> ann)` | First time a player reads a post |
@@ -483,9 +563,9 @@ Other plugins can subscribe to these hooks. Payloads use plain types, so consume
 | `OnNewsPollVote` | `void OnNewsPollVote(BasePlayer player, Dictionary<string, object> ann, int option)` | A player votes (or changes their vote) in a poll; `option` is the 0-based index |
 | `OnNewsPollClosed` | `void OnNewsPollClosed(Dictionary<string, object> ann)` | A poll closes: its timer ran out, or an admin closed voting in the editor |
 
-`OnNewsBroadcast` fires when a post goes live, so for a draft that is when it is published (saving a draft fires nothing). `OnNewsDeleted` also fires for auto-deleted posts.
+`OnNewsBroadcast` fires when a post goes live, so for a draft or a scheduled post that is when it is published (saving, pinning or deleting a draft fires nothing). Each copy of a repeating post has an `id` of its own. `OnNewsDeleted` also fires for auto-deleted posts.
 
-Payload keys: `id` (string), `title`, `author`, `type` (`Info`/`Warning`/`Alert`/`Event`/`Update`), `timestamp` (UTC ticks), `date` (`yyyy-MM-dd HH:mm`), `text`, `imageUrl`, `likes` (int), `pinned` (bool) — as in the earlier builds — plus `pollOptions` (string[], empty when there is no poll), `pollVotes` (int, total votes), `group` (string, empty = everyone), `expiresAt`, `pollEndsAt` and `countdownTo` (UTC ticks, 0 = not set).
+Payload keys: `id` (string), `title`, `author`, `type` (`Info`/`Warning`/`Alert`/`Event`/`Update`), `timestamp` (UTC ticks), `date` (`yyyy-MM-dd HH:mm`), `text`, `imageUrl`, `likes` (int), `pinned` (bool) — as in the earlier builds — plus `pollOptions` (string[], empty when there is no poll), `pollVotes` (int, total votes), `pollResults` (int[], votes per option in the order of `pollOptions`), `draft` (bool, only `true` in `API_GetNews`), `publishAt` (UTC ticks) and `repeat` (`daily`, `weekly`, `2weeks`, `monthly` or empty) of a scheduled draft, `group` (string, empty = everyone), `expiresAt`, `pollEndsAt` and `countdownTo` (UTC ticks, 0 = not set).
 
 ```csharp
 void OnNewsBroadcast(Dictionary<string, object> ann)
@@ -496,6 +576,15 @@ void OnNewsBroadcast(Dictionary<string, object> ann)
 void OnNewsLiked(BasePlayer player, Dictionary<string, object> ann, bool added)
 {
     Puts($"{player.displayName} {(added ? "liked" : "un-liked")} {ann["title"]}");
+}
+
+void OnNewsPollClosed(Dictionary<string, object> ann)
+{
+    var options = (string[])ann["pollOptions"];
+    var votes = (int[])ann["pollResults"];
+    int winner = 0;
+    for (int i = 1; i < votes.Length; i++) if (votes[i] > votes[winner]) winner = i;
+    Puts($"{ann["title"]}: {options[winner]} won with {votes[winner]} votes");
 }
 ```
 
@@ -515,7 +604,7 @@ Other plugins can also post and read news. Call them on the plugin reference; ev
 | `API_GetUnreadCount(BasePlayer player)` | `int` | Unread posts this player can see |
 | `API_ShowNews(BasePlayer player, string id)` | `bool` | Opens a post for a player; `false` when they may not see it |
 
-`API_CreateNews` options (only `title` is required): `text`, `type`, `imageUrl`, `author` (default: the server name), `pinned`, `draft` (save without publishing), `notify` (default `true`), `discord` (default `true`), `group` (an existing Oxide group; an unknown one is refused), `expireDays` (0-365), `pollOptions` (2-4 strings), `pollHours` (0-720), `countdownTo` (UTC ticks or a `DateTime`), `countdownLabel`.
+`API_CreateNews` options (only `title` is required): `text`, `type`, `imageUrl`, `author` (default: the server name), `pinned`, `draft` (save without publishing), `publishAt` (UTC ticks or a `DateTime`: go live at that time; one that has passed publishes at once), `repeat` (`daily`, `weekly`, `2weeks` or `monthly`, with `publishAt`), `notify` (default `true`), `discord` (default `true`; both count when the post goes live), `group` (an existing Oxide group; an unknown one is refused), `expireDays` (0-365), `pollOptions` (2-4 strings), `pollHours` (0-720), `countdownTo` (UTC ticks or a `DateTime`), `countdownLabel`.
 
 ```csharp
 [PluginReference] private Plugin NewsBroadcaster;
@@ -535,6 +624,18 @@ void AskPlayers()
         ["author"] = "EventManager",
         ["pollOptions"] = new List<string> { "Raid base", "Boat race", "Arena" },
         ["pollHours"] = 24
+    });
+}
+
+void ScheduleRestartWarning(DateTime restart)
+{
+    NewsBroadcaster?.Call("API_CreateNews", new Dictionary<string, object>
+    {
+        ["title"] = "Restart in 30 minutes",
+        ["type"] = "Warning",
+        ["publishAt"] = restart.AddMinutes(-30),
+        ["repeat"] = "daily",
+        ["expireDays"] = 1
     });
 }
 ```
@@ -560,7 +661,7 @@ What that lets you do (unload the plugin first, and load it again afterwards, or
 
 If a file can't be read when the plugin loads (a JSON typo after a manual edit, a half-written file after a crash), the console says which one and the file is **never written again** until you fix or delete it and reload the plugin, so nothing in it is lost. If it is `News.json`, the plugin starts without posts and writes none of the four files (the others belong to those posts). If it is one of the others, the plugin starts without what is in it and only that file is left alone. An admin who opens News Management is told.
 
-The lists of Steam IDs in `Activity.json` are written on one line each. That is ordinary JSON: a file with one id per line reads the same.
+The lists of Steam IDs in `Activity.json` are written on one line each. That is ordinary JSON: a file with one id per line reads the same. The plugin keeps the text of each post's lists in memory and only builds it again for posts that changed.
 
 ### `News.json`: one entry per post
 
@@ -581,6 +682,9 @@ The lists of Steam IDs in `Activity.json` are written on one line each. That is 
 | `ExpireDays`, `ExpiresAt` | int, long | Auto-delete after N days, and when (UTC ticks, 0 = never) |
 | `PollHours`, `PollEndsAt` | int, long | Poll closes after N hours, and when (UTC ticks, 0 = manually) |
 | `CountdownTo`, `CountdownLabel` | long, string | Countdown end (UTC ticks, 0 = none) and its title |
+| `PublishAt`, `Repeat` | long, string | Of a draft: when it goes live (UTC ticks, 0 = not scheduled), and `daily`, `weekly`, `2weeks`, `monthly` or empty |
+| `RepeatFrom`, `LastCopyId` | long, string | Of a repeating draft: the first time (it sets the weekday and the clock time), and the copy that went live last |
+| `SkipNotify`, `SkipDiscord` | bool | Of a draft: go live without the notification / without Discord |
 
 ### `Activity.json`: one entry per post that has any
 
@@ -594,7 +698,7 @@ The lists of Steam IDs in `Activity.json` are written on one line each. That is 
 
 ## Localization
 
-All player-facing text is in Oxide's lang system (`oxide/lang/<lang>/NewsBroadcaster.json`). New keys are added to your existing lang file automatically. Keys whose meaning changed since the earlier builds were renamed so the new text shows up (`TypeLabel`, `NoPostsYet`, `PublishedNoNotify`, `ActiveBadge`); the old keys can be deleted from your lang file. The editor now uses `BodyHintShort`, and `/news help` adds `ChatHelpSettings`. `BodyHint`, `ReadMore`, `Close` and `SettingsColumn` are no longer used and can be deleted too. The "Posted by" footer and the "truncated" note of the Discord embed are lang keys as well (`DiscordPostedBy`, `DiscordTruncated`).
+All player-facing text is in Oxide's lang system (`oxide/lang/<lang>/NewsBroadcaster.json`). New keys are added to your existing lang file automatically. The names on the type badges are `TypeInfo`, `TypeWarning`, `TypeAlert`, `TypeEvent` and `TypeUpdate`; keep them short, they have to fit on the editor's buttons (the commands and the API always use the English names). `Weekdays` and `Ordinals` are lists: keep the commas and the order (`Weekdays` starts with Sunday). Keys whose meaning changed since the earlier builds were renamed so the new text shows up (`TypeLabel`, `NoPostsYet`, `PublishedNoNotify`, `ActiveBadge`); the old keys can be deleted from your lang file. The editor now uses `BodyHintShort`, and `/news help` adds `ChatHelpSettings`. `BodyHint`, `ReadMore`, `Close` and `SettingsColumn` are no longer used and can be deleted too. The "Posted by" footer and the "truncated" note of the Discord embed are lang keys as well (`DiscordPostedBy`, `DiscordTruncated`).
 
 ---
 
@@ -607,7 +711,7 @@ The repository includes `tools/test-harness/`, which compiles the plugin against
 ## Known limitations
 
 - The popup body's scroll height is estimated from a characters-per-line guess. On very narrow (4:3) screens the last line of a very long post may sit close to the bottom edge.
-- Publishing at a set time (scheduled posts) is not part of this version; save a draft and publish it when it's time.
+- Scheduled posts, countdowns and dates use the server's clock and time zone, not the player's.
 - Polls are single-choice.
 - A post's text can be up to 12,000 characters (the game cannot draw more in one text). A title is up to 120.
 - The game shows a backslash in a text twice, and a backslash followed by `n` as a backslash and a line break. Use `/n` or Enter for a new line.

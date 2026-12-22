@@ -162,6 +162,7 @@ static class Previews
             H.Console(admin, "news.admin.search wipe");
             H.Console(admin, "news.admin.sort");
             H.Console(admin, "news.admin.sort");
+            Sim.Advance(1);   // these clicks share a cooldown: what they ask for is drawn when it ends
             H.Save(admin, outDir, "05c_admin_filtered");
             H.Console(admin, "news.admin.filter reset");
             H.Console(admin, "news.admin.sort");
@@ -264,6 +265,36 @@ static class Previews
             // 13) Popup with a live countdown
             H.Console(player, $"news.view {H.Id(H.AnnByTitle("Raid Base Event This Saturday"))}");
             H.Save(player, outDir, "13_popup_countdown");
+        }
+
+        // 14) Scheduled posts. Last, because they add rows to News Management.
+        if (H.HasConsole("news.schedule"))
+        {
+            void Write(string title, string type, string text, string time, int repeat, int expire = 0)
+            {
+                H.Console(admin, "news.admin.create");
+                H.Console(admin, "news.editor.input title " + title);
+                H.Console(admin, "news.editor.input text " + text);
+                H.Console(admin, "news.editor.settype " + type);
+                H.Console(admin, "news.editor.input publishat " + time);
+                for (int k = 0; k < repeat; k++) H.Console(admin, "news.editor.toggle repeat");
+                for (int k = 0; k < expire; k++) H.Console(admin, "news.editor.toggle expire");
+            }
+            H.CfgSet("Discord.Enabled", true);
+            H.CfgSet("Discord.WebhookUrl", "https://discord.com/api/webhooks/1/x");
+            H.Console(player, "news.close");
+            Write("Double Scrap Weekend Starts Now", "event", "Double scrap from every barrel until Sunday night. Have fun!", "sat 12:00", 0);
+            H.Console(admin, "news.editor.schedule");
+            Write("Daily Restart in 30 Minutes", "warning", "The server restarts at 06:00. Get back to your base and log out safely.", "05:30", 1, 1);
+            H.Console(admin, "news.editor.schedule");
+            Write("Wipe Day Is Here", "event", "The map is wiped and a fresh one is live. Blueprints stay.\\n\\nSee you on the beach!", "thu 19:00", 2, 2);
+            H.Console(admin, "news.editor.input image " + Sample.WipeImg);
+            H.Save(admin, outDir, "07d_editor_schedule");
+            H.Console(admin, "news.editor.schedule");
+            H.Console(admin, "news.admin.filter drafts");
+            Sim.Advance(1);
+            H.Save(admin, outDir, "05d_admin_scheduled");
+            H.CfgSet("Discord.Enabled", false);
         }
 
         Console.WriteLine($"previews done. data writes={Sim.DataWrites} hooks={Sim.Hooks.Count} webreq={Sim.WebRequests.Count}");
@@ -383,7 +414,7 @@ static class Bench
         Measure("archive page with a search", 2000, () => showHistory.Invoke(H.P, new object[] { player, 0 }));
         H.Console(player, "news.search.clear");
         Measure("popup (ShowPopup)", 2000, () => showPopup.Invoke(H.P, new object[] { player, newest, direct, false }));
-        Measure("toast (BuildToast, once per language)", 2000, () => buildToast.Invoke(H.P, new object[] { player, newest, "Title", "NewsNotificationUI.1" }));
+        Measure("toast (BuildToast, once per language)", 2000, () => buildToast.Invoke(H.P, new object[] { player, newest, "NewsNotificationUI.1", false }));
         Measure("News Management (ShowAdminList)", 1000, () => showAdmin.Invoke(H.P, new object[] { admin, 0 }));
         Measure("unread count (CountUnread)", 5000, () => countUnread.Invoke(H.P, new object[] { player }));
         Measure("schedule check, nothing due", 5000, () => check.Invoke(H.P, null));

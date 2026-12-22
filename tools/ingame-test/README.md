@@ -28,6 +28,7 @@ All commands run in the server console, RCON or the F1 console in game (admins o
 | `nbtest.long [chars]` | One post with a very long text (default 11,500 characters; the plugin keeps at most 12,000) |
 | `nbtest.countdown [sec] [label]` | A countdown that ends in `sec` seconds (default 90), announced to everyone |
 | `nbtest.poll [hours]` | A poll that closes after `hours` (default 1, `0` = no timer), announced to everyone |
+| `nbtest.schedule [sec] [repeat]` | A post that goes live by itself in `sec` seconds (default 30). With `daily`, `weekly`, `2weeks` or `monthly` the schedule stays in News Management for the next time |
 | `nbtest.group` | A post only the test group (`nbtest`) sees; creates the group |
 | `nbtest.flood [n] [sec]` | `n` posts, one every `sec` seconds, with toasts (default 5 every 2 s) |
 | `nbtest.show [player] [id]` | Open a post for a player (default: you, the newest post) |
@@ -48,34 +49,46 @@ The helper's config (`oxide/config/NewsBroadcasterTest.json`) holds the test gro
 - **`news.list`** shows every post, drafts and timers included; `news.trigger <name> [index]` forces a pop-up onto one player.
 - **Files:** `oxide/data/NewsBroadcaster/` (`News.json` the posts, `Activity.json` reads, likes and votes, `Players.json` seen markers and settings, `Autosaves.json` unsaved editors), `oxide/logs/`.
 
-## 4. A test round (about 20 minutes)
+## 4. A test round (about 30 minutes)
 
 1. **Start:** `nbtest.check`, then `nbtest.run` in F1. Everything must PASS.
 2. **Content:** `nbtest.seed notify`.
    - Open `/news`: three pages, thumbnails only with ImageLibrary, NEW badges, the group post visible to you (you are an admin).
    - Open every post. Look at the rounded corners (no light squares or seams), the pictures (inside their frame), the scrolling of the long post, the title sizes.
    - Leave the "Raid base event" pop-up open until its countdown reaches zero.
-3. **Awkward texts:** `nbtest.junk`, then open each one. Every screen must draw, F1 must stay free of UI errors, and each post looks the way its text says. Tags in titles and in texts with a stray tag show as plain text (the game only reads a text's tags when they pair up, and titles are in capitals); the "Rich text that works" post shows real colours, bold and size.
+3. **Awkward texts:** `nbtest.junk`, then open each one. Every screen must draw, F1 must stay free of UI errors, and each post looks the way its text says.
+   - No title and no archive row shows a tag such as `<color=...>`. A text with a stray tag shows its tags as typed (the game only reads them when they pair up); the "Rich text that works" post shows real colours, bold and size.
+   - "Big headings": you can scroll down to THE END.
 4. **Players' actions:** like, unlike, vote, change your vote. Only the button or the poll redraws; the scroll position stays.
 5. **Hooks:** `nbtest.hooks on`, like and vote again, watch the server console, then `nbtest.hooks off`.
 6. **Admin:** `/news admin`.
    - Try the tabs, the search, the sort, the bulk selection, pin and unpin, COPY, EDIT, PUBLISH on the draft, and the themes.
    - In the editor, type a countdown time of `2m`, tick CLOSE VOTING on a poll (the result goes to chat), PREVIEW.
-7. **Autosave:** type something in a new post, `disconnect`, reconnect, `/news admin`. The UNSAVED bar offers CONTINUE EDITING.
-8. **Joining and respawning:**
+   - Edit that poll again and untick CLOSE VOTING: players can vote again, and it stays open.
+   - Type in the editor's fields, then click types and options; tick posts in the list; flip the switches in `/news settings`; go through pages and prev / next. Only what you clicked changes, nothing flickers, typed text stays in its field, every button still reacts, and F1 stays free of "Unknown Parent".
+7. **Scheduled posts:**
+   - `nbtest.schedule 30`: `/news admin` shows it as SCHEDULED, `/news` does not. After 30 seconds the toast comes by itself, and the server console says so.
+   - `nbtest.schedule 30 weekly`: a copy goes live, the SCHEDULED row stays and says PUBLISHES IN 6D 23H.
+   - New post, PUBLISH AT `2m`: the big button becomes SCHEDULE ANNOUNCEMENT. The line below the field names the day and time; compare it with your own clock (it is the server's time). Save, wait 2 minutes.
+   - The same with NOTIFY ONLINE PLAYERS off: it goes live without a toast.
+   - `nbtest.schedule 60`, then stop the server for two minutes and start it again: the post is live.
+8. **Autosave:** type something in a new post, `disconnect`, reconnect, `/news admin`. The UNSAVED bar offers CONTINUE EDITING.
+   - The ✕ in the editor does the same: it closes the editor and keeps the post. CANCEL throws it away.
+   - With the UNSAVED bar showing, start another post and type a title: the unsaved one is now a draft (chat says so).
+9. **Joining and respawning:**
    - F1 `kill` and respawn: no pop-up for news you already saw.
    - Post something with `nbtest.countdown 300`, `disconnect`, reconnect: the pop-up and the unread reminder show.
-9. **Many toasts:** `nbtest.flood 10 1`. The toasts replace each other, and none stays on screen.
-10. **Reload with the menu open:** open `/news`, then `oxide.reload NewsBroadcaster` in the server console. The menu closes, and `print_alluis` shows nothing left.
-11. **Without ImageLibrary:** `oxide.unload ImageLibrary`, then `oxide.reload NewsBroadcaster`.
+10. **Many toasts:** `nbtest.flood 10 1`. The toasts replace each other, and none stays on screen. Do it once with `/news` open: the toasts show at the top, above the menu, and can be clicked.
+11. **Reload with the menu open:** open `/news`, then `oxide.reload NewsBroadcaster` in the server console. The menu closes, and `print_alluis` shows nothing left.
+12. **Without ImageLibrary:** `oxide.unload ImageLibrary`, then `oxide.reload NewsBroadcaster`.
     - The console prints a hint.
     - The lists show no thumbnails.
     - The pop-up still shows its picture.
-12. **Data files:**
+13. **Data files:**
     - After a like, wait 15 s: only `Activity.json` changes (look at the file times). After a `/news settings` change, only `Players.json`.
     - Broken file: back up the folder `oxide/data/NewsBroadcaster/`, `oxide.unload NewsBroadcaster`, delete one `}` from `Activity.json`, `oxide.load NewsBroadcaster`. The console names the file, posts still save to `News.json`, `Activity.json` is not touched (even after a like or a server save), and `/news admin` tells you. Do the same with `News.json`: then none of the four files is written. Put the backup back and reload.
     - Delete `Activity.json` with the plugin unloaded, then load it: the posts are all there, with no reads, likes or votes.
-13. **Clean up:** `nbtest.clear`.
+14. **Clean up:** `nbtest.clear`.
 
 ## 5. Testing as a normal player
 
