@@ -342,7 +342,7 @@ footer b { font-family: var(--f-display); color: var(--ink); text-transform: upp
       <div class="fact"><h3>What it needs</h3><p>Oxide (uMod). RP rewards need ServerRewards and currency rewards need Economics.</p></div>
       <div class="fact"><h3>Light on the server</h3><p>Small screens, batched saves, a cooldown on page and search clicks, and no timer running while nothing is scheduled.</p></div>
       <div class="fact"><h3>Current Rust</h3><p>Built for the November 2026 Rust update and its new file storage.</p></div>
-      <div class="fact"><h3>Tested on every build</h3><p>544 automated checks, and it compiles as C# 6 and C# 7.</p></div>
+      <div class="fact"><h3>Tested on every build</h3><p>558 automated checks, and it compiles as C# 6 and C# 7.</p></div>
     </div>
   </div>
 
@@ -757,6 +757,14 @@ oxide.usergroup add &lt;player&gt; vip</pre><button class="copy" type="button">C
           </ul>
         </div>
         <div>
+          <h3>Smoother menus</h3>
+          <ul>
+            <li>A click redraws only what it changed: 3 or 4 elements for an editor option instead of 105</li>
+            <li>Pages, filters and prev / next keep the panel and swap the content</li>
+            <li>Likes, reads and votes are saved in about a third of the time</li>
+          </ul>
+        </div>
+        <div>
           <h3>Toasts and polls</h3>
           <ul>
             <li>New-post toasts show above an open menu instead of behind it</li>
@@ -765,15 +773,9 @@ oxide.usergroup add &lt;player&gt; vip</pre><button class="copy" type="button">C
           </ul>
         </div>
         <div>
-          <h3>Formatted text</h3>
+          <h3>Text, console and other plugins</h3>
           <ul>
             <li>Posts with colours, bold or bigger lines look clean in titles, lists, toasts and on Discord</li>
-            <li>A long text with bigger lines scrolls to its end</li>
-          </ul>
-        </div>
-        <div>
-          <h3>Console and other plugins</h3>
-          <ul>
             <li><code>news.show</code> takes <code>""</code> for no picture and quotes inside the text</li>
             <li>Votes per option in the hook payload (<code>pollResults</code>)</li>
             <li>Type names can be translated</li>

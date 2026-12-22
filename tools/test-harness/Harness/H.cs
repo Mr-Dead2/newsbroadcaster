@@ -106,11 +106,24 @@ public static class H
         string rest = sp < 0 ? "" : line.Substring(sp + 1);
         var m = T.GetMethods(All).FirstOrDefault(x => x.GetCustomAttributes<ConsoleCommandAttribute>().Any(a => a.Command == cmd));
         if (m == null) throw new Exception("unknown console command " + cmd);
+        if (p != null) TypeIntoField(p, cmd, rest);
         var arg = new ConsoleSystem.Arg(p?.net.connection, rest);
         try { m.Invoke(P, new object[] { arg }); }
         catch (TargetInvocationException tie) { throw new Exception($"console '{line}' threw: {tie.InnerException}", tie.InnerException); }
         Sim.RunNextTicks();
         return arg;
+    }
+
+    // The command of an input field is sent when the player leaves it, so by then the text stands in the field on their
+    // screen. It stays there: the plugin does not redraw a field because something else was clicked.
+    static void TypeIntoField(BasePlayer p, string cmd, string rest)
+    {
+        foreach (var field in Sim.Ui(p).Elements.SelectMany(e => e["components"].Children<JObject>()).Where(c => (string)c["type"] == "UnityEngine.UI.InputField"))
+        {
+            string command = (string)field["command"] + " ";
+            string line = cmd + " " + rest;
+            if (line.StartsWith(command)) field["text"] = line.Substring(command.Length).Replace("\\n", "\n");
+        }
     }
 
     public static List<string> ConsoleCommands() => T.GetMethods(All).SelectMany(m => m.GetCustomAttributes<ConsoleCommandAttribute>()).Select(a => a.Command).OrderBy(c => c).ToList();

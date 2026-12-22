@@ -4,6 +4,7 @@ using System.Globalization;
 using System.Text;
 using System.Text.RegularExpressions;
 using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
 using Oxide.Core;
 using Oxide.Core.Libraries;
 using Oxide.Core.Plugins;
@@ -30,6 +31,10 @@ namespace Oxide.Plugins
         private const string CountdownName = LayerName + ".Countdown";
         private const string EditorPanelName = LayerName + ".Editor";
         private const string ScreenName = LayerName + ".Screen";
+        private const string ContentName = "nb_content";
+        private const string RowName = "nb_row";
+        private const string AdminFooterName = "nb_footer";
+        private const string SettingsPanelName = ConfirmLayer + ".Settings";
         private const float SwitchFade = 0.3f;
         private const string BlurMaterial = "assets/content/ui/uibackgroundblur-ingamemenu.mat";
         private const string NewsFile = "NewsBroadcaster/News";
@@ -66,6 +71,7 @@ namespace Oxide.Plugins
         private readonly Dictionary<ulong, int> archivePages = new Dictionary<ulong, int>();
         private readonly HashSet<ulong> remindedPlayers = new HashSet<ulong>();
         private readonly Dictionary<ulong, UiScreen> currentScreens = new Dictionary<ulong, UiScreen>();
+        private readonly Dictionary<ulong, string> drawnFrames = new Dictionary<ulong, string>();
         private readonly Dictionary<ulong, string> toastNames = new Dictionary<ulong, string>();
         private readonly Dictionary<ulong, ArchiveFilter> archiveFilters = new Dictionary<ulong, ArchiveFilter>();
         private readonly Dictionary<ulong, AdminView> adminViews = new Dictionary<ulong, AdminView>();
@@ -139,6 +145,9 @@ namespace Oxide.Plugins
         private static readonly string[] TypeNames = { "Info", "Warning", "Alert", "Event", "Update" };
         private static readonly string[] TypeKeys = { "TypeInfo", "TypeWarning", "TypeAlert", "TypeEvent", "TypeUpdate" };
         private static readonly string[] TypeFilterCommands = { "news.filter info", "news.filter warning", "news.filter alert", "news.filter event", "news.filter update" };
+        private static readonly string[] SettingNames = { "sound", "popups", "join" };
+        private static readonly string[] SettingKeys = { "SettingSound", "SettingPopups", "SettingJoin" };
+        private const float SettingRowHeight = 0.185f;
         private static readonly int[] TitleFontSizes = { 32, 28, 26, 24, 22, 20, 18, 16 };
         private const int AutosaveKeepDays = 30;
 
@@ -158,7 +167,7 @@ namespace Oxide.Plugins
         private const float SeamOverlap = 1f;
         private const float BodyTop = 0.71f;
         private const float BodyBottomDefault = 0.135f;
-        private const string FontBold = "robotocondensed-bold.ttf";
+        private const string FontBold = "RobotoCondensed-Bold.ttf";
         private const string FontRegular = "robotocondensed-regular.ttf";
         #endregion
 
@@ -181,6 +190,11 @@ namespace Oxide.Plugins
         class ActivityData
         {
             public Dictionary<string, PostActivity> Posts = new Dictionary<string, PostActivity>();
+        }
+
+        class ActivityFileText
+        {
+            public Dictionary<string, JRaw> Posts = new Dictionary<string, JRaw>();
         }
 
         class PostActivity
@@ -304,6 +318,8 @@ namespace Oxide.Plugins
             public long PollEndsAt;
             public long CountdownTo;
             public string CountdownLabel = string.Empty;
+            [JsonIgnore] public ulong ActivityStamp;
+            [JsonIgnore] public string ActivityText;
         }
 
         class ArchiveFilter
@@ -318,6 +334,11 @@ namespace Oxide.Plugins
             public string Query = string.Empty;
             public int Sort;
             public int Page;
+            public int Pages;
+            public int Total;
+            public float RowsTop;
+            public readonly List<string> Shown = new List<string>();
+            public readonly List<bool> Ticked = new List<bool>();
         }
 
         class EditorSession
@@ -1528,22 +1549,63 @@ namespace Oxide.Plugins
             if ((parts & DataParts.Autosaves) != 0) Interface.Oxide.DataFileSystem.WriteObject(AutosavesFile, autosaveData);
         }
 
-        private ActivityData BuildActivity()
+        private ActivityFileText BuildActivity()
         {
-            var activity = new ActivityData();
+            var activity = new ActivityFileText();
             foreach (var ann in announcements)
-            {
-                if (string.IsNullOrEmpty(ann.Id) || !HasActivity(ann)) continue;
-                activity.Posts[ann.Id] = new PostActivity
-                {
-                    ReadByPlayers = ann.ReadByPlayers,
-                    LikedPlayers = ann.LikedPlayers,
-                    PollVotes = ann.PollVotes,
-                    ReadRewardedPlayers = ann.ReadRewardedPlayers,
-                    LikeRewardedPlayers = ann.LikeRewardedPlayers
-                };
-            }
+                if (!string.IsNullOrEmpty(ann.Id) && HasActivity(ann)) activity.Posts[ann.Id] = new JRaw(ActivityTextOf(ann));
             return activity;
+        }
+
+        private static string ActivityTextOf(Announcement ann)
+        {
+            ulong stamp = StampOf(ann);
+            if (ann.ActivityText != null && ann.ActivityStamp == stamp) return ann.ActivityText;
+
+            var activity = new PostActivity
+            {
+                ReadByPlayers = ann.ReadByPlayers,
+                LikedPlayers = ann.LikedPlayers,
+                PollVotes = ann.PollVotes,
+                ReadRewardedPlayers = ann.ReadRewardedPlayers,
+                LikeRewardedPlayers = ann.LikeRewardedPlayers
+            };
+            ann.ActivityStamp = stamp;
+            ann.ActivityText = JsonConvert.SerializeObject(activity, Formatting.Indented).Replace("\n", "\n    ");
+            return ann.ActivityText;
+        }
+
+        private static ulong StampOf(Announcement ann)
+        {
+            unchecked
+            {
+                ulong stamp = StampOf(ann.ReadByPlayers);
+                stamp = stamp * 31 + StampOf(ann.LikedPlayers);
+                stamp = stamp * 31 + StampOf(ann.ReadRewardedPlayers);
+                stamp = stamp * 31 + StampOf(ann.LikeRewardedPlayers);
+                ulong votes = (ulong)ann.PollVotes.Count;
+                foreach (var vote in ann.PollVotes) votes += Scramble(vote.Key * 31 + (ulong)vote.Value);
+                return stamp * 31 + votes;
+            }
+        }
+
+        private static ulong StampOf(HashSet<ulong> ids)
+        {
+            unchecked
+            {
+                ulong stamp = (ulong)ids.Count;
+                foreach (ulong id in ids) stamp += Scramble(id);
+                return stamp;
+            }
+        }
+
+        private static ulong Scramble(ulong value)
+        {
+            unchecked
+            {
+                value = (value ^ (value >> 31)) * 0x9E3779B97F4A7C15UL;
+                return value ^ (value >> 29);
+            }
         }
 
         private static bool HasActivity(Announcement ann) => ann.ReadByPlayers.Count > 0 || ann.LikedPlayers.Count > 0 || ann.PollVotes.Count > 0
@@ -1606,6 +1668,7 @@ namespace Oxide.Plugins
                 ann.PollVotes = stored.PollVotes;
                 ann.ReadRewardedPlayers = stored.ReadRewardedPlayers;
                 ann.LikeRewardedPlayers = stored.LikeRewardedPlayers;
+                ActivityTextOf(ann);
             }
 
             var pruned = DataParts.None;
@@ -1735,6 +1798,7 @@ namespace Oxide.Plugins
             archivePages.Clear();
             remindedPlayers.Clear();
             currentScreens.Clear();
+            drawnFrames.Clear();
             toastNames.Clear();
             archiveFilters.Clear();
             adminViews.Clear();
@@ -1761,6 +1825,7 @@ namespace Oxide.Plugins
             archivePages.Remove(id);
             remindedPlayers.Remove(id);
             currentScreens.Remove(id);
+            drawnFrames.Remove(id);
             toastNames.Remove(id);
             archiveFilters.Remove(id);
             adminViews.Remove(id);
@@ -2393,7 +2458,8 @@ namespace Oxide.Plugins
                 prefs = new NewsPrefs();
                 playerData.PlayerSettings[player.userID] = prefs;
             }
-            switch (arg.GetString(0).ToLowerInvariant())
+            string setting = arg.GetString(0).ToLowerInvariant();
+            switch (setting)
             {
                 case "sound": prefs.Sound = !prefs.Sound; break;
                 case "popups": prefs.Popups = !prefs.Popups; break;
@@ -2401,7 +2467,11 @@ namespace Oxide.Plugins
                 default: return;
             }
             MarkDirty(DataParts.Players);
-            ShowPlayerSettings(player, true);
+
+            var container = new Ui();
+            SetSurface(container, SettingsPanelName, Opaque(config.Colors.PanelBg));
+            AddSettingSwitch(container, player, Array.IndexOf(SettingNames, setting));
+            SwapParts(player, container, SettingsPanelName);
         }
 
         [ConsoleCommand("news.admin")]
@@ -2666,7 +2736,7 @@ namespace Oxide.Plugins
             var sel = GetAdminSelection(player.userID);
             if (!sel.Remove(ann.Id)) sel.Add(ann.Id);
 
-            ShowAdminList(player, arg.GetInt(1, 0));
+            RedrawSelection(player, arg.GetInt(1, 0));
         }
 
         [ConsoleCommand("news.admin.selectpage")]
@@ -2694,7 +2764,7 @@ namespace Oxide.Plugins
             }
             Pool.FreeUnmanaged(ref displayList);
 
-            ShowAdminList(player, page);
+            RedrawSelection(player, page);
         }
 
         [ConsoleCommand("news.admin.clearsel")]
@@ -2704,7 +2774,7 @@ namespace Oxide.Plugins
             if (player == null) return;
 
             adminSelections.Remove(player.userID);
-            ShowAdminList(player, arg.GetInt(0, 0));
+            RedrawSelection(player, arg.GetInt(0, 0));
         }
 
         [ConsoleCommand("news.admin.bulkpin")]
@@ -2953,13 +3023,13 @@ namespace Oxide.Plugins
             var session = GetEditor(player);
             if (session == null) return;
 
-            AnnouncementType type;
+            AnnouncementType type, before = session.Draft.Type;
             if (TryParseType(arg.GetString(0), out type))
             {
                 session.Draft.Type = type;
                 AutosaveEditor(player, session);
             }
-            ShowEditor(player);
+            RefreshEditor(player, session, "type" + (int)before, "type" + (int)session.Draft.Type);
         }
 
         [ConsoleCommand("news.editor.toggle")]
@@ -2969,7 +3039,8 @@ namespace Oxide.Plugins
             var session = GetEditor(player);
             if (session == null) return;
 
-            switch (arg.GetString(0).ToLowerInvariant())
+            string option = arg.GetString(0).ToLowerInvariant();
+            switch (option)
             {
                 case "pin": session.Draft.Pinned = !session.Draft.Pinned; break;
                 case "notify": session.Notify = !session.Notify; break;
@@ -2999,7 +3070,8 @@ namespace Oxide.Plugins
                     return;
             }
             AutosaveEditor(player, session);
-            ShowEditor(player);
+            if (option == "poll") ShowEditor(player);
+            else RefreshEditor(player, session, option);
         }
 
         private static int NextPreset(int[] presets, int current)
@@ -3449,6 +3521,7 @@ namespace Oxide.Plugins
             CuiHelper.DestroyUi(player, ConfirmLayer);
             playersWithUiOpen.Remove(player.userID);
             currentScreens.Remove(player.userID);
+            drawnFrames.Remove(player.userID);
             openPopups.Remove(player.userID);
             CancelAutoClose(player.userID);
             CancelReadRewardTimer(player.userID);
@@ -3504,6 +3577,13 @@ namespace Oxide.Plugins
             if (container.Count > 0) SendUi(player, container);
         }
 
+        private static void SwapParts(BasePlayer player, Ui container, string parent)
+        {
+            for (int i = 0; i < container.Count; i++)
+                if (container[i].Parent == parent) container[i].DestroyUi = container[i].Name;
+            if (container.Count > 0) SendUi(player, container);
+        }
+
         private void StopAutoClose(BasePlayer player)
         {
             if (!autoCloseTimers.ContainsKey(player.userID)) return;
@@ -3537,10 +3617,28 @@ namespace Oxide.Plugins
             return fresh ? 1f : previous == screen ? 0f : SwitchFade;
         }
 
-        private void BeginScreen(Ui container, bool fresh, string backdrop)
+        private int OpenPanel(Ui container, BasePlayer player, float anim, bool fresh, string backdrop, string name, string anchorMin, string anchorMax, string color, string rim = PanelRim, float rimWidth = 1f)
         {
-            if (fresh) AddBackdrop(container, backdrop, 0.25f);
-            container.Add(new CuiPanel { Image = { Color = "0 0 0 0" }, RectTransform = { AnchorMin = "0 0", AnchorMax = "1 1" } }, LayerName, ScreenName, ScreenName);
+            int contentStart = 0;
+            string frame = name + anchorMin + anchorMax + color + rim, drawn;
+            if (anim <= 0f && drawnFrames.TryGetValue(player.userID, out drawn) && drawn == frame) SetSurface(container, name, color);
+            else
+            {
+                if (fresh) AddBackdrop(container, backdrop, 0.25f);
+                container.Add(new CuiPanel { Image = { Color = "0 0 0 0" }, RectTransform = { AnchorMin = "0 0", AnchorMax = "1 1" } }, LayerName, ScreenName, ScreenName);
+                contentStart = container.Count;
+                AddPanelShadow(container, ScreenName, anchorMin, anchorMax);
+                AddSurface(container, ScreenName, anchorMin, anchorMax, color, RadiusPanel, null, name, rim, rimWidth);
+                AddTopSheen(container, name, RadiusPanel);
+                drawnFrames[player.userID] = frame;
+            }
+            AddHolder(container, name, ContentName, "0 0", "1 1", ContentName);
+            return contentStart;
+        }
+
+        private static string AddHolder(Ui container, string parent, string name, string anchorMin, string anchorMax, string destroyUi = null)
+        {
+            return container.Add(new CuiPanel { Image = { Color = "0 0 0 0" }, RectTransform = { AnchorMin = anchorMin, AnchorMax = anchorMax, OffsetMax = "0 0" } }, parent, name, destroyUi);
         }
 
         private static void ApplyFadeRamp(Ui container, int fromIndex, float first, float last)
@@ -3974,7 +4072,7 @@ namespace Oxide.Plugins
                 Button = { Color = Blend(liked ? "0.90 0.30 0.35 0.16" : Ghost, Opaque(config.Colors.PanelBg)), Command = $"news.like {ann.Id}", FadeIn = fade },
                 Text = { Text = $"❤  {ann.LikedPlayers.Count}", FontSize = 12, Align = TextAnchor.MiddleCenter, Color = liked ? "0.96 0.40 0.44 1" : "0.62 0.63 0.68 1", Font = FontBold, FadeIn = fade },
                 RectTransform = { AnchorMin = "0.03 0.028", AnchorMax = "0.135 0.082" }
-            }, PopupPanel, LikeButtonName);
+            }, ContentName, LikeButtonName);
         }
 
         private bool IsPopupOpen(ulong userId, string annId)
@@ -3999,37 +4097,32 @@ namespace Oxide.Plugins
             string accentHex = RgbaToHex(c.ButtonPrimary);
             string typeColor = GetTypeColor(ann.Type);
 
-            BeginScreen(container, fresh, "0 0 0 0.62");
-            int contentStart = container.Count;
-            AddPanelShadow(container, ScreenName, "0.175 0.175", "0.825 0.825");
-
             string panelColor = Opaque(c.PanelBg);
-            string mainPanel = AddSurface(container, ScreenName, "0.175 0.175", "0.825 0.825", panelColor, RadiusPanel, null, PopupPanel,
+            int contentStart = OpenPanel(container, player, anim, fresh, "0 0 0 0.62", PopupPanel, "0.175 0.175", "0.825 0.825", panelColor,
                 ann.Pinned ? PinGold : PanelRim, ann.Pinned ? 1.5f : 1f);
-            AddTopSheen(container, mainPanel, RadiusPanel);
 
             float pillLeft = 0.03f;
-            pillLeft = AddHeaderPill(container, mainPanel, TypeLabel(ann.Type, player), typeColor, "1 1 1 1", pillLeft);
+            pillLeft = AddHeaderPill(container, ContentName, TypeLabel(ann.Type, player), typeColor, "1 1 1 1", pillLeft);
             if (HasPoll(ann))
-                pillLeft = AddHeaderPill(container, mainPanel, Msg("PollLabel", player), MixAlpha(c.ButtonPrimary, 0.22f), c.ButtonPrimary, pillLeft);
+                pillLeft = AddHeaderPill(container, ContentName, Msg("PollLabel", player), MixAlpha(c.ButtonPrimary, 0.22f), c.ButtonPrimary, pillLeft);
             if (!string.IsNullOrEmpty(ann.Group))
-                pillLeft = AddHeaderPill(container, mainPanel, Msg("GroupOnly", player, ann.Group.ToUpper()), "1 1 1 0.10", c.TextTitle, pillLeft);
+                pillLeft = AddHeaderPill(container, ContentName, Msg("GroupOnly", player, ann.Group.ToUpper()), "1 1 1 0.10", c.TextTitle, pillLeft);
             container.Add(new CuiLabel
             {
                 Text = { Text = config.General.ServerName, FontSize = 12, Align = TextAnchor.MiddleLeft, Color = c.TextMuted, Font = FontBold },
                 RectTransform = { AnchorMin = Anchor(pillLeft + 0.004f, 0.91f), AnchorMax = "0.70 0.99" }
-            }, mainPanel);
+            }, ContentName);
 
             if (ann.Pinned)
-                AddPill(container, mainPanel, Msg("PinnedBadge", player), "0.755 0.928", "0.84 0.972", PinGold, PinGoldText, 10);
+                AddPill(container, ContentName, Msg("PinnedBadge", player), "0.755 0.928", "0.84 0.972", PinGold, PinGoldText, 10);
 
             if (preview)
-                AddPill(container, mainPanel, Msg("PreviewBadge", player), "0.852 0.928", "0.938 0.972", c.ButtonPrimary, "1 1 1 1", 10);
+                AddPill(container, ContentName, Msg("PreviewBadge", player), "0.852 0.928", "0.938 0.972", c.ButtonPrimary, "1 1 1 1", 10);
             else
-                AddPopupNavigation(container, player, ann, origin, mainPanel, c);
+                AddPopupNavigation(container, player, ann, origin, ContentName, c);
 
-            AddGhostButton(container, mainPanel, "✕", preview ? "news.editor.back" : "news.close", "0.947 0.928", "0.972 0.972", c.TextNormal, 11);
-            AddHairline(container, mainPanel, 0.905f, 0.03f, 0.97f);
+            AddGhostButton(container, ContentName, "✕", preview ? "news.editor.back" : "news.close", "0.947 0.928", "0.972 0.972", c.TextNormal, 11);
+            AddHairline(container, ContentName, 0.905f, 0.03f, 0.97f);
 
             bool hasImage = !string.IsNullOrEmpty(ann.ImageUrl);
             float contentLeft = hasImage ? 0.5f : 0.03f;
@@ -4039,9 +4132,9 @@ namespace Oxide.Plugins
                 bool wide = string.Equals(config.General.PopupImageFrame, "Wide", StringComparison.OrdinalIgnoreCase);
                 float frameBottom = wide ? 0.29f : BodyBottomDefault;
                 float frameTop = wide ? 0.73f : 0.885f;
-                string imgPanel = mainPanel + ".Img";
+                string imgPanel = PopupPanel + ".Img";
 
-                AddBox(container, mainPanel, Anchor(0.03f, frameBottom), Anchor(0.47f, frameTop), Blend("0 0 0 0.35", panelColor), null, imgPanel);
+                AddBox(container, ContentName, Anchor(0.03f, frameBottom), Anchor(0.47f, frameTop), Blend("0 0 0 0.35", panelColor), null, imgPanel);
                 AddPicture(container, imgPanel, GetImage(ann.ImageUrl), ann.ImageUrl);
                 AddCornerMasks(container, imgPanel, panelColor, RadiusCard);
             }
@@ -4050,8 +4143,8 @@ namespace Oxide.Plugins
             int titleSize = PickTitleFontSize(titleText, (0.97f - contentLeft) * PopupWidthUnits, 0.13f * PopupHeightUnits);
             container.Add(new CuiElement
             {
-                Name = mainPanel + ".TitleText",
-                Parent = mainPanel,
+                Name = PopupPanel + ".TitleText",
+                Parent = ContentName,
                 Components =
                 {
                     new CuiTextComponent { Text = titleText, FontSize = titleSize, Align = TextAnchor.LowerLeft, Color = c.TextTitle, Font = FontBold },
@@ -4066,7 +4159,7 @@ namespace Oxide.Plugins
             {
                 Text = { Text = meta, FontSize = 11, Align = TextAnchor.MiddleLeft, Color = c.TextMuted, Font = FontRegular },
                 RectTransform = { AnchorMin = Anchor(contentLeft, 0.722f), AnchorMax = "0.97 0.752" }
-            }, mainPanel);
+            }, ContentName);
 
             if (ann.CountdownTo > 0) AddCountdownBlock(container, player, ann, contentLeft);
             float bodyTop = BodyTopFor(ann);
@@ -4084,11 +4177,11 @@ namespace Oxide.Plugins
             float viewportUnits = (bodyTop - bodyBottom) * PopupHeightUnits;
             int extra = Mathf.Max(0, Mathf.CeilToInt(BodyHeight(bodyText, wrap) + BodyLineUnits - viewportUnits));
 
-            string bodyScroll = mainPanel + ".Body";
+            string bodyScroll = PopupPanel + ".Body";
             container.Add(new CuiElement
             {
                 Name = bodyScroll,
-                Parent = mainPanel,
+                Parent = ContentName,
                 Components =
                 {
                     new CuiImageComponent { Color = "0 0 0 0" },
@@ -4113,11 +4206,11 @@ namespace Oxide.Plugins
                 RectTransform = { AnchorMin = "0 0", AnchorMax = "0.97 0.985" }
             }, bodyScroll);
 
-            AddHairline(container, mainPanel, 0.105f, 0.03f, 0.97f);
+            AddHairline(container, ContentName, 0.105f, 0.03f, 0.97f);
 
             if (preview)
             {
-                string likePreview = AddBox(container, mainPanel, "0.03 0.028", "0.135 0.082", Ghost);
+                string likePreview = AddBox(container, ContentName, "0.03 0.028", "0.135 0.082", Ghost);
                 AddLabelIn(container, likePreview, $"❤  {(FindById(ann.Id) ?? ann).LikedPlayers.Count}", 12, "0.62 0.63 0.68 0.6");
             }
             else if (!string.IsNullOrEmpty(ann.Id))
@@ -4130,14 +4223,14 @@ namespace Oxide.Plugins
             else if (origin == PopupOrigin.Archive) { footerCommand = $"news.page {GetArchivePage(player.userID)}"; footerText = Msg("BackToArchive", player); }
             else { footerCommand = "news.page 0 reset"; footerText = Msg("ViewArchive", player); }
 
-            AddPrimaryButton(container, mainPanel, footerText, footerCommand, "0.78 0.028", "0.97 0.082", c.ButtonPrimary);
+            AddPrimaryButton(container, ContentName, footerText, footerCommand, "0.78 0.028", "0.97 0.082", c.ButtonPrimary);
 
             if (origin == PopupOrigin.Broadcast && config.General.EnableAutoClose)
             {
                 container.Add(new CuiElement
                 {
                     Name = AutoCloseName,
-                    Parent = mainPanel,
+                    Parent = ContentName,
                     Components =
                     {
                         new CuiTextComponent { Text = Msg("AutoCloseIn", player), FontSize = 10, Align = TextAnchor.MiddleCenter, Color = c.TextMuted, Font = FontBold },
@@ -4177,10 +4270,10 @@ namespace Oxide.Plugins
 
         private void AddCountdownBlock(Ui container, BasePlayer player, Announcement ann, float contentLeft)
         {
-            SetSurface(container, PopupPanel, Opaque(config.Colors.PanelBg));
+            SetSurface(container, ContentName, Opaque(config.Colors.PanelBg));
             var c = config.Colors;
             float top = BodyTop - 0.008f, bottom = top - 0.062f;
-            AddSurface(container, PopupPanel, Anchor(contentLeft, bottom), Anchor(0.97f, top), MixAlpha(c.ButtonPrimary, 0.10f), RadiusCard, null, CountdownName, MixAlpha(c.ButtonPrimary, 0.30f));
+            AddSurface(container, ContentName, Anchor(contentLeft, bottom), Anchor(0.97f, top), MixAlpha(c.ButtonPrimary, 0.10f), RadiusCard, null, CountdownName, MixAlpha(c.ButtonPrimary, 0.30f));
 
             container.Add(new CuiLabel
             {
@@ -4239,14 +4332,14 @@ namespace Oxide.Plugins
 
         private void AddPollBlock(Ui container, BasePlayer player, Announcement ann, bool preview, bool justVoted = false)
         {
-            SetSurface(container, PopupPanel, Opaque(config.Colors.PanelBg));
+            SetSurface(container, ContentName, Opaque(config.Colors.PanelBg));
             var c = config.Colors;
             float left = string.IsNullOrEmpty(ann.ImageUrl) ? 0.03f : 0.5f;
             float h = PollBlockHeight(ann);
             float bodyBottom, pollBottom;
             PollLayout(ann, out bodyBottom, out pollBottom);
 
-            AddSurface(container, PopupPanel, Anchor(left, pollBottom), Anchor(0.97f, pollBottom + h), "1 1 1 0.03", RadiusCard, null, PollPanelName);
+            AddSurface(container, ContentName, Anchor(left, pollBottom), Anchor(0.97f, pollBottom + h), "1 1 1 0.03", RadiusCard, null, PollPanelName);
             ulong userId = player.userID;
             int myVote = preview ? -1 : VoteOf(ann, userId);
             int[] counts = CountVotes(ann);
@@ -4409,31 +4502,26 @@ namespace Oxide.Plugins
             if (page >= totalPages) page = totalPages - 1;
             archivePages[userId] = page;
 
-            BeginScreen(container, fresh, "0 0 0 0.62");
-            int contentStart = container.Count;
-            AddPanelShadow(container, ScreenName, "0.15 0.1", "0.85 0.9");
-
             string panelColor = Opaque(c.PanelBg);
-            string mainPanel = AddSurface(container, ScreenName, "0.15 0.1", "0.85 0.9", panelColor, RadiusPanel, null, LayerName + ".List", PanelRim);
-            AddTopSheen(container, mainPanel, RadiusPanel);
+            int contentStart = OpenPanel(container, player, anim, fresh, "0 0 0 0.62", LayerName + ".List", "0.15 0.1", "0.85 0.9", panelColor);
 
             container.Add(new CuiLabel
             {
                 Text = { Text = $"{Msg("ArchiveTitle", player)}  <color={RgbaToHex(c.TextMuted)}>/  {config.General.ServerName}</color>", FontSize = 17, Align = TextAnchor.MiddleLeft, Color = c.TextTitle, Font = FontBold },
                 RectTransform = { AnchorMin = "0.025 0.91", AnchorMax = "0.575 0.99" }
-            }, mainPanel);
+            }, ContentName);
 
             if (unread > 0)
             {
-                AddGhostButton(container, mainPanel, Msg("MarkAllRead", player), "news.markread", "0.585 0.927", "0.715 0.973", c.TextNormal, 10);
-                AddPill(container, mainPanel, Msg("UnreadCount", player, unread), "0.725 0.927", "0.845 0.973", c.ButtonPrimary, "1 1 1 1", 10);
+                AddGhostButton(container, ContentName, Msg("MarkAllRead", player), "news.markread", "0.585 0.927", "0.715 0.973", c.TextNormal, 10);
+                AddPill(container, ContentName, Msg("UnreadCount", player, unread), "0.725 0.927", "0.845 0.973", c.ButtonPrimary, "1 1 1 1", 10);
             }
 
-            AddGhostButton(container, mainPanel, Msg("SettingsButton", player), "news.settings", "0.855 0.927", "0.935 0.973", c.TextNormal, 9);
-            AddGhostButton(container, mainPanel, "✕", "news.close", "0.945 0.927", "0.975 0.973", c.TextNormal, 11);
-            AddHairline(container, mainPanel, 0.905f, 0.025f, 0.975f);
+            AddGhostButton(container, ContentName, Msg("SettingsButton", player), "news.settings", "0.855 0.927", "0.935 0.973", c.TextNormal, 9);
+            AddGhostButton(container, ContentName, "✕", "news.close", "0.945 0.927", "0.975 0.973", c.TextNormal, 11);
+            AddHairline(container, ContentName, 0.905f, 0.025f, 0.975f);
 
-            AddArchiveFilters(container, player, mainPanel, filter, c);
+            AddArchiveFilters(container, player, ContentName, filter, c);
 
             if (displayList.Count == 0)
             {
@@ -4441,8 +4529,8 @@ namespace Oxide.Plugins
                 {
                     Text = { Text = Msg("NoMatches", player), FontSize = 13, Align = TextAnchor.MiddleCenter, Color = c.TextMuted, Font = FontRegular },
                     RectTransform = { AnchorMin = "0.1 0.47", AnchorMax = "0.9 0.6" }
-                }, mainPanel);
-                AddGhostButton(container, mainPanel, Msg("ClearFilter", player), "news.search.clear", "0.43 0.38", "0.57 0.44", c.TextTitle, 10);
+                }, ContentName);
+                AddGhostButton(container, ContentName, Msg("ClearFilter", player), "news.search.clear", "0.43 0.38", "0.57 0.44", c.TextTitle, 10);
             }
 
             int start = page * perPage;
@@ -4458,14 +4546,14 @@ namespace Oxide.Plugins
                 float top = 0.825f - (count * rowHeight) - padding;
                 float bottom = top - rowHeight + (padding * 2);
 
-                string itemPanel = mainPanel + $".{i}";
+                string itemPanel = RowName + count;
                 string typeColor = GetTypeColor(ann.Type);
 
                 string rowColor = Blend(c.ContentBg, panelColor);
                 if (ann.Pinned) rowColor = Blend("0.95 0.70 0.20 0.07", rowColor);
                 else if (isUnread) rowColor = Blend("1 1 1 0.025", rowColor);
                 string rim = ann.Pinned ? "0.95 0.70 0.20 0.40" : isUnread ? MixAlpha(c.ButtonPrimary, 0.45f) : null;
-                AddSurface(container, mainPanel, Anchor(0.025f, bottom), Anchor(0.975f, top), rowColor, RadiusCard, $"news.view {ann.Id} archive", itemPanel, rim);
+                AddSurface(container, ContentName, Anchor(0.025f, bottom), Anchor(0.975f, top), rowColor, RadiusCard, $"news.view {ann.Id} archive", itemPanel, rim);
                 AddAccentBar(container, itemPanel, typeColor);
 
                 float textLeft = 0.03f;
@@ -4543,18 +4631,18 @@ namespace Oxide.Plugins
                 count++;
             }
 
-            AddHairline(container, mainPanel, 0.095f, 0.025f, 0.975f);
+            AddHairline(container, ContentName, 0.095f, 0.025f, 0.975f);
             container.Add(new CuiLabel
             {
                 Text = { Text = Msg("Page", player, page + 1, totalPages), FontSize = 10, Align = TextAnchor.MiddleCenter, Color = c.TextMuted, Font = FontBold },
                 RectTransform = { AnchorMin = "0.4 0.015", AnchorMax = "0.6 0.08" }
-            }, mainPanel);
+            }, ContentName);
 
             if (page > 0)
-                AddGhostButton(container, mainPanel, Msg("Previous", player), $"news.page {page - 1}", "0.025 0.022", "0.15 0.073", c.TextTitle, 10);
+                AddGhostButton(container, ContentName, Msg("Previous", player), $"news.page {page - 1}", "0.025 0.022", "0.15 0.073", c.TextTitle, 10);
 
             if (page < totalPages - 1)
-                AddGhostButton(container, mainPanel, Msg("Next", player), $"news.page {page + 1}", "0.85 0.022", "0.975 0.073", c.TextTitle, 10);
+                AddGhostButton(container, ContentName, Msg("Next", player), $"news.page {page + 1}", "0.85 0.022", "0.975 0.073", c.TextTitle, 10);
 
             ApplyFadeRamp(container, contentStart, 0.14f * anim, 0.6f * anim);
             SendUi(player, container);
@@ -4570,7 +4658,7 @@ namespace Oxide.Plugins
                 left = AddFilterChip(container, mainPanel, TypeNames[i], TypeLabel((AnnouncementType)i, player), GetTypeColor((AnnouncementType)i), current, left, TypeFilterCommands[i]);
             AddFilterChip(container, mainPanel, "polls", Msg("FilterPolls", player), c.ButtonPrimary, current, left, "news.filter polls");
 
-            AddSearchField(container, player, mainPanel, Anchor(0.66f, FilterRowBottom), Anchor(0.975f, FilterRowTop), filter?.Query, "news.search", "news.search.clear", mainPanel + ".Search");
+            AddSearchField(container, player, mainPanel, Anchor(0.66f, FilterRowBottom), Anchor(0.975f, FilterRowTop), filter?.Query, "news.search", "news.search.clear", LayerName + ".Search");
         }
 
         private const float FilterRowBottom = 0.843f, FilterRowTop = 0.889f;
@@ -4736,13 +4824,9 @@ namespace Oxide.Plugins
             var g = new Grid(AdminWidthUnits, AdminHeightUnits);
             const float left = AdminSidePad, right = AdminWidthUnits - AdminSidePad;
 
-            BeginScreen(container, fresh, AdminBackdrop);
-            int contentStart = container.Count;
-            AddPanelShadow(container, ScreenName, "0.13 0.07", "0.87 0.93");
-
             string surface = Opaque(AdminSurface);
-            string panel = AddSurface(container, ScreenName, "0.13 0.07", "0.87 0.93", surface, RadiusPanel, null, LayerName + ".Admin", PanelRim);
-            AddTopSheen(container, panel, RadiusPanel);
+            const string panel = ContentName;
+            int contentStart = OpenPanel(container, player, anim, fresh, AdminBackdrop, LayerName + ".Admin", "0.13 0.07", "0.87 0.93", surface);
 
             container.Add(new CuiLabel
             {
@@ -4757,14 +4841,13 @@ namespace Oxide.Plugins
             AddAdminStats(container, player, panel, g, surface);
             AddAdminToolbar(container, player, panel, g, view);
 
-            float rowsTop = 180f;
+            view.RowsTop = 180f;
             EditorSession unsaved;
             if (autosaveData.EditorAutosaves.TryGetValue(userId, out unsaved) && unsaved != null)
             {
                 AddUnsavedBanner(container, player, panel, g, unsaved, surface);
-                rowsTop = 218f;
+                view.RowsTop = 218f;
             }
-            float rowsBottom = AdminHeightUnits - 64f;
 
             var list = Pool.Get<List<Announcement>>();
             FillAdminOrder(userId, list);
@@ -4773,6 +4856,8 @@ namespace Oxide.Plugins
             if (page < 0) page = 0;
             if (page >= totalPages) page = totalPages - 1;
             view.Page = page;
+            view.Pages = totalPages;
+            view.Total = list.Count;
 
             PruneAdminSelection(userId);
             var selection = GetAdminSelection(userId);
@@ -4783,24 +4868,55 @@ namespace Oxide.Plugins
                 container.Add(new CuiLabel
                 {
                     Text = { Text = Msg(nothingStored ? "NoPostsYet" : "NoMatches", player), FontSize = 14, Align = TextAnchor.MiddleCenter, Color = c.TextMuted, Font = FontRegular },
-                    RectTransform = { AnchorMin = g.Min(left, rowsTop + 190f), AnchorMax = g.Max(right, rowsTop + 110f) }
+                    RectTransform = { AnchorMin = g.Min(left, view.RowsTop + 190f), AnchorMax = g.Max(right, view.RowsTop + 110f) }
                 }, panel);
                 if (!nothingStored)
-                    AddGhostButton(container, panel, Msg("ClearFilter", player), "news.admin.filter reset", g.Min(AdminWidthUnits / 2f - 60f, rowsTop + 226f), g.Max(AdminWidthUnits / 2f + 60f, rowsTop + 196f), c.TextTitle, 10);
+                    AddGhostButton(container, panel, Msg("ClearFilter", player), "news.admin.filter reset", g.Min(AdminWidthUnits / 2f - 60f, view.RowsTop + 226f), g.Max(AdminWidthUnits / 2f + 60f, view.RowsTop + 196f), c.TextTitle, 10);
             }
 
-            int start = page * perPage, end = Math.Min(start + perPage, list.Count);
-            float slot = (rowsBottom - rowsTop) / perPage;
-            float gap = slot > 56f ? 8f : 5f;
-            for (int i = start; i < end; i++)
-                AddAdminRow(container, player, panel, g, list[i], panel + "." + i, rowsTop + (i - start) * slot, slot - gap, page, selection.Contains(list[i].Id), surface);
+            view.Shown.Clear();
+            view.Ticked.Clear();
+            for (int i = page * perPage; i < list.Count && view.Shown.Count < perPage; i++)
+            {
+                view.Shown.Add(list[i].Id);
+                view.Ticked.Add(selection.Contains(list[i].Id));
+                AddAdminRow(container, player, view, view.Shown.Count - 1, list[i]);
+            }
 
             AddHairline(container, panel, 56f / AdminHeightUnits, left / AdminWidthUnits, right / AdminWidthUnits);
-            AddAdminFooter(container, player, panel, g, page, totalPages, list, start, end, selection, surface);
+            AddAdminFooter(container, player, view, selection.Count);
 
             ApplyFadeRamp(container, contentStart, 0.12f * anim, 0.5f * anim);
             SendUi(player, container);
             Pool.FreeUnmanaged(ref list);
+        }
+
+        private void RedrawSelection(BasePlayer player, int page)
+        {
+            var view = GetAdminView(player.userID);
+            PruneAdminSelection(player.userID);
+            var selection = GetAdminSelection(player.userID);
+
+            var container = new Ui();
+            SetSurface(container, ContentName, Opaque(AdminSurface));
+            bool listed = IsOnScreen(player, UiScreen.Admin) && view.Page == page;
+            for (int slot = 0; slot < view.Shown.Count && listed; slot++)
+            {
+                bool ticked = selection.Contains(view.Shown[slot]);
+                if (ticked == view.Ticked[slot]) continue;
+                var ann = FindById(view.Shown[slot]);
+                listed = ann != null;
+                if (!listed) break;
+                view.Ticked[slot] = ticked;
+                AddAdminRow(container, player, view, slot, ann);
+            }
+            if (!listed)
+            {
+                ShowAdminList(player, page);
+                return;
+            }
+            AddAdminFooter(container, player, view, selection.Count);
+            SwapParts(player, container, ContentName);
         }
 
         private void AddAdminStats(Ui container, BasePlayer player, string panel, Grid g, string surface)
@@ -4891,7 +5007,7 @@ namespace Oxide.Plugins
             const float width = AdminWidthUnits - 2f * AdminSidePad, height = 30f;
             var b = new Grid(width, height);
             string color = Blend(MixAlpha(c.ButtonPrimary, 0.10f), surface);
-            string banner = AddSurface(container, panel, g.Min(AdminSidePad, 210f), g.Max(AdminWidthUnits - AdminSidePad, 180f), color, RadiusCard, null, panel + ".Unsaved", MixAlpha(c.ButtonPrimary, 0.40f));
+            string banner = AddSurface(container, panel, g.Min(AdminSidePad, 210f), g.Max(AdminWidthUnits - AdminSidePad, 180f), color, RadiusCard, null, LayerName + ".Unsaved", MixAlpha(c.ButtonPrimary, 0.40f));
 
             AddPill(container, banner, Msg("UnsavedBadge", player), b.Min(10f, 22f), b.Max(70f, 8f), c.ButtonPrimary, "1 1 1 1", 8);
             string title = Ellipsize(TitleOf(unsaved.Draft, player), 44);
@@ -4904,20 +5020,26 @@ namespace Oxide.Plugins
             AddGhostButton(container, banner, Msg("Discard", player), "news.admin.discard", b.Min(width - 88f, 25f), b.Max(width - 8f, 5f), c.TextNormal, 9);
         }
 
-        private void AddAdminRow(Ui container, BasePlayer player, string panel, Grid g, Announcement ann, string name, float top, float height, int page, bool selected, string surface)
+        private void AddAdminRow(Ui container, BasePlayer player, AdminView view, int slot, Announcement ann)
         {
             var c = config.Colors;
+            var g = new Grid(AdminWidthUnits, AdminHeightUnits);
+            string name = RowName + slot;
+            int page = view.Page;
+            bool selected = view.Ticked[slot];
+            float slotHeight = (AdminHeightUnits - 64f - view.RowsTop) / config.General.AnnouncementsPerPage;
+            float top = view.RowsTop + slot * slotHeight, height = slotHeight - (slotHeight > 56f ? 8f : 5f);
             const float width = AdminWidthUnits - 2f * AdminSidePad;
             var r = new Grid(width, height);
             float mid = height / 2f;
             bool compact = height < 46f;
             string typeColor = GetTypeColor(ann.Type);
 
-            string rowColor = Blend(AdminSurfaceRaised, surface);
+            string rowColor = Blend(AdminSurfaceRaised, Opaque(AdminSurface));
             if (selected) rowColor = Blend(MixAlpha(c.ButtonPrimary, 0.12f), rowColor);
             else if (ann.Pinned) rowColor = Blend("0.95 0.70 0.20 0.05", rowColor);
             string rim = selected ? MixAlpha(c.ButtonPrimary, 0.55f) : ann.Pinned ? "0.95 0.70 0.20 0.35" : ann.Draft ? "1 1 1 0.16" : null;
-            AddSurface(container, panel, g.Min(AdminSidePad, top + height), g.Max(AdminWidthUnits - AdminSidePad, top), rowColor, RadiusCard, null, name, rim);
+            AddSurface(container, ContentName, g.Min(AdminSidePad, top + height), g.Max(AdminWidthUnits - AdminSidePad, top), rowColor, RadiusCard, null, name, rim);
 
             string check = AddBox(container, name, r.Min(12f, mid + 9f), r.Max(30f, mid - 9f), selected ? c.ButtonPrimary : rowColor,
                 $"news.admin.toggleselect {ann.Id} {page}", null, selected ? null : "1 1 1 0.22", 1.5f);
@@ -5012,14 +5134,18 @@ namespace Oxide.Plugins
             return left + width + 5f;
         }
 
-        private void AddAdminFooter(Ui container, BasePlayer player, string panel, Grid g, int page, int totalPages, List<Announcement> list, int start, int end, HashSet<string> selection, string surface)
+        private void AddAdminFooter(Ui container, BasePlayer player, AdminView view, int selected)
         {
             var c = config.Colors;
-            const float top = AdminHeightUnits - 44f, bottom = AdminHeightUnits - 14f;
+            const string panel = AdminFooterName;
+            const float height = 55f, top = 11f, bottom = 41f;
             const float left = AdminSidePad, right = AdminWidthUnits - AdminSidePad;
+            var g = new Grid(AdminWidthUnits, height);
+            string surface = Opaque(AdminSurface);
+            int page = view.Page;
+            AddHolder(container, ContentName, panel, "0 0", Anchor(1f, height / AdminHeightUnits));
 
-            bool pageSelected = end > start;
-            for (int i = start; i < end && pageSelected; i++) pageSelected = selection.Contains(list[i].Id);
+            bool pageSelected = view.Ticked.Count > 0 && !view.Ticked.Contains(false);
 
             string select = container.Add(new CuiButton
             {
@@ -5036,11 +5162,11 @@ namespace Oxide.Plugins
                 RectTransform = { AnchorMin = s.Min(38f, 30f), AnchorMax = s.Max(112f, 0f) }
             }, select);
 
-            if (selection.Count > 0)
+            if (selected > 0)
             {
                 container.Add(new CuiLabel
                 {
-                    Text = { Text = Msg("SelectedCount", player, selection.Count), FontSize = 10, Align = TextAnchor.MiddleLeft, Color = c.TextTitle, Font = FontBold },
+                    Text = { Text = Msg("SelectedCount", player, selected), FontSize = 10, Align = TextAnchor.MiddleLeft, Color = c.TextTitle, Font = FontBold },
                     RectTransform = { AnchorMin = g.Min(left + 124f, bottom), AnchorMax = g.Max(left + 206f, top) }
                 }, panel);
                 float x = left + 210f;
@@ -5050,15 +5176,15 @@ namespace Oxide.Plugins
                 AddGhostButton(container, panel, Msg("ClearSelection", player), $"news.admin.clearsel {page}", g.Min(x + 236f, bottom - 2f), g.Max(x + 296f, top + 2f), c.TextNormal, 9);
             }
 
-            string posts = list.Count == 1 ? Msg("PostsCountOne", player) : Msg("PostsCount", player, list.Count);
+            string posts = view.Total == 1 ? Msg("PostsCountOne", player) : Msg("PostsCount", player, view.Total);
             container.Add(new CuiLabel
             {
-                Text = { Text = $"{posts}  /  {Msg("Page", player, page + 1, totalPages)}", FontSize = 9, Align = TextAnchor.MiddleCenter, Color = c.TextMuted, Font = FontBold },
+                Text = { Text = $"{posts}  /  {Msg("Page", player, page + 1, view.Pages)}", FontSize = 9, Align = TextAnchor.MiddleCenter, Color = c.TextMuted, Font = FontBold },
                 RectTransform = { AnchorMin = g.Min(right - 196f, bottom), AnchorMax = g.Max(right - 36f, top) }
             }, panel);
             if (page > 0)
                 AddGhostButton(container, panel, "<", $"news.admin.page {page - 1}", g.Min(right - 230f, bottom - 2f), g.Max(right - 200f, top + 2f), c.TextNormal, 11);
-            if (page < totalPages - 1)
+            if (page < view.Pages - 1)
                 AddGhostButton(container, panel, ">", $"news.admin.page {page + 1}", g.Min(right - 30f, bottom - 2f), g.Max(right, top + 2f), c.TextNormal, 11);
         }
 
@@ -5071,9 +5197,9 @@ namespace Oxide.Plugins
             }, parent);
         }
 
-        private void AddCycleButton(Ui container, string parent, string value, string command, float left, float right, float bottom, float top, UIColors c, bool active)
+        private void AddCycleButton(Ui container, string parent, string value, string command, float left, float right, float bottom, float top, UIColors c, bool active, string name = null)
         {
-            string button = AddBox(container, parent, Anchor(left, bottom), Anchor(right, top), active ? MixAlpha(c.ButtonPrimary, 0.14f) : Ghost, command);
+            string button = AddBox(container, parent, Anchor(left, bottom), Anchor(right, top), active ? MixAlpha(c.ButtonPrimary, 0.14f) : Ghost, command, name);
             container.Add(new CuiLabel
             {
                 Text = { Text = value, FontSize = 10, Align = TextAnchor.MiddleLeft, Color = active ? c.TextTitle : c.TextMuted, Font = FontBold },
@@ -5095,7 +5221,7 @@ namespace Oxide.Plugins
             container.Add(new CuiElement
             {
                 Name = EditorPanelName + name,
-                Parent = EditorPanelName,
+                Parent = ContentName,
                 Components =
                 {
                     new CuiTextComponent { Text = text, FontSize = 9, Align = align, Color = color, Font = FontBold },
@@ -5196,9 +5322,9 @@ namespace Oxide.Plugins
             });
         }
 
-        private void AddEditorToggle(Ui container, string parent, string text, string command, bool on, float left, float right, UIColors c, float bottom = 0.478f, float top = 0.535f)
+        private void AddEditorToggle(Ui container, string text, string part, bool on, float left, float right, float bottom, float top, UIColors c)
         {
-            string button = AddBox(container, parent, Anchor(left, bottom), Anchor(right, top), on ? MixAlpha(c.ButtonPrimary, 0.14f) : Ghost, command);
+            string button = AddBox(container, ContentName, Anchor(left, bottom), Anchor(right, top), on ? MixAlpha(c.ButtonPrimary, 0.14f) : Ghost, "news.editor.toggle " + part, "nb_" + part);
 
             float boxW = 0.56f * (top - bottom) * EditorHeightUnits / (Math.Max(0.05f, right - left) * EditorWidthUnits);
             string check = AddBox(container, button, Anchor(0.035f, 0.22f), Anchor(0.035f + boxW, 0.78f), on ? c.ButtonPrimary : "1 1 1 0.14");
@@ -5222,12 +5348,8 @@ namespace Oxide.Plugins
             var container = new Ui();
             var c = config.Colors;
 
-            BeginScreen(container, fresh, AdminBackdrop);
-            int contentStart = container.Count;
-            AddPanelShadow(container, ScreenName, "0.13 0.1", "0.87 0.9");
-
-            string editorPanel = AddSurface(container, ScreenName, "0.13 0.1", "0.87 0.9", Opaque(AdminSurface), RadiusPanel, null, EditorPanelName, PanelRim);
-            AddTopSheen(container, editorPanel, RadiusPanel);
+            const string editorPanel = ContentName;
+            int contentStart = OpenPanel(container, player, anim, fresh, AdminBackdrop, EditorPanelName, "0.13 0.1", "0.87 0.9", Opaque(AdminSurface));
 
             string heading = session.IsNew ? Msg("CreateAnnouncement", player) : Msg("EditAnnouncement", player);
             container.Add(new CuiLabel { Text = { Text = heading, FontSize = 14, Align = TextAnchor.MiddleLeft, Color = c.TextTitle, Font = FontBold }, RectTransform = { AnchorMin = "0.035 0.915", AnchorMax = "0.7 1" } }, editorPanel);
@@ -5262,78 +5384,10 @@ namespace Oxide.Plugins
                 }
             }
 
-            const float R = 0.65f, RR = 0.965f, RM = 0.8075f;
-
-            AddEditorLabel(container, editorPanel, Msg("TypeLabel", player), 0.855f, 0.895f, c, R, RR);
-            const float chipGap = 0.006f;
-            float chipWidth = (RR - R - chipGap * (TypeNames.Length - 1)) / TypeNames.Length;
-            for (int i = 0; i < TypeNames.Length; i++)
-            {
-                bool selected = i == (int)ann.Type;
-                float left = R + i * (chipWidth + chipGap);
-                string typeColor = GetTypeColor((AnnouncementType)i);
-                string typeLabel = TypeLabel((AnnouncementType)i, player);
-                string chip = AddBox(container, editorPanel, Anchor(left, 0.8f), Anchor(left + chipWidth, 0.855f), selected ? typeColor : Ghost, "news.editor.settype " + TypeNames[i]);
-                AddLabelIn(container, chip, typeLabel, typeLabel.Length > 10 ? 7 : 9, selected ? "1 1 1 1" : typeColor);
-            }
-
-            AddEditorLabel(container, editorPanel, Msg("Options", player), 0.755f, 0.795f, c, R, RR);
-            var toggles = new List<string[]>
-            {
-                new[] { Msg("OptionPin", player), "pin", ann.Pinned ? "1" : "0" },
-                new[] { Msg(session.Publishes ? "OptionNotify" : "OptionNotifyEdit", player), "notify", session.Notify ? "1" : "0" }
-            };
-            if (session.Publishes && DiscordConfigured) toggles.Add(new[] { Msg("OptionDiscord", player), "discord", session.Discord ? "1" : "0" });
-            toggles.Add(new[] { Msg("OptionPoll", player), "poll", session.Poll ? "1" : "0" });
-            for (int i = 0; i < toggles.Count; i++)
-            {
-                float left = i % 2 == 0 ? R : RM + 0.0075f;
-                float right = i % 2 == 0 ? RM - 0.0075f : RR;
-                float top = i < 2 ? 0.75f : 0.695f;
-                AddEditorToggle(container, editorPanel, toggles[i][0], "news.editor.toggle " + toggles[i][1], toggles[i][2] == "1", left, right, c, top - 0.05f, top);
-            }
-
-            AddEditorLabel(container, editorPanel, Msg("AudienceLabel", player), 0.595f, 0.635f, c, R, RM);
-            AddEditorLabel(container, editorPanel, Msg("ExpireLabel", player), 0.595f, 0.635f, c, RM + 0.0075f, RR);
-            string audience = string.IsNullOrEmpty(ann.Group) ? Msg("AudienceEveryone", player) : Msg("GroupOnly", player, ann.Group.ToUpper());
-            AddCycleButton(container, editorPanel, audience, "news.editor.toggle audience", R, RM - 0.0075f, 0.54f, 0.595f, c, !string.IsNullOrEmpty(ann.Group));
-            string expire = ann.ExpireDays <= 0 ? Msg("ExpireNever", player) : ann.ExpireDays == 1 ? Msg("ExpireAfterDay", player) : Msg("ExpireAfterDays", player, ann.ExpireDays);
-            AddCycleButton(container, editorPanel, expire, "news.editor.toggle expire", RM + 0.0075f, RR, 0.54f, 0.595f, c, ann.ExpireDays > 0);
-
-            string expireInfo = string.Empty;
-            long now = NowTicks;
-            if (ann.ExpireDays > 0)
-            {
-                if (!session.Publishes && !session.ExpireChanged && ann.ExpiresAt > now)
-                    expireInfo = Msg("ExpireInfo", player, LocalTime(ann.ExpiresAt), FormatSpan(ann.ExpiresAt - now, player));
-                else if (!session.Publishes)
-                    expireInfo = Msg("ExpireInfo", player, LocalTime(now + ann.ExpireDays * TimeSpan.TicksPerDay), FormatSpan(ann.ExpireDays * TimeSpan.TicksPerDay, player));
-                else
-                    expireInfo = Msg("ExpireCountsFromPublish", player);
-            }
-            container.Add(new CuiLabel { Text = { Text = expireInfo, FontSize = 9, Align = TextAnchor.UpperLeft, Color = c.TextMuted, Font = FontRegular }, RectTransform = { AnchorMin = "0.817 0.49", AnchorMax = "0.965 0.537" } }, editorPanel);
-
-            AddEditorLabel(container, editorPanel, Msg("CountdownTitleField", player), 0.455f, 0.495f, c, R, RR);
-            AddEditorInput(container, editorPanel, "cdlabel", ann.CountdownLabel, MaxCountdownLabelChars, 0.4f, 0.455f, false, R, RR);
-            AddEditorLabel(container, editorPanel, Msg("CountdownTimeField", player), 0.355f, 0.395f, c, R, RR);
-            AddEditorInput(container, editorPanel, "cdtime", session.CountdownInput, 40, 0.3f, 0.355f, false, R, RR);
-
-            if (session.Poll)
-            {
-                AddEditorLabel(container, editorPanel, Msg("PollTimerLabel", player), 0.215f, 0.255f, c, R, RR);
-                string pollTimer = ann.PollHours <= 0 ? Msg("PollTimerManual", player)
-                    : ann.PollHours == 1 ? Msg("PollTimerHour", player)
-                    : ann.PollHours == 24 ? Msg("PollTimerDay", player)
-                    : ann.PollHours % 24 == 0 ? Msg("PollTimerDays", player, ann.PollHours / 24)
-                    : Msg("PollTimerHours", player, ann.PollHours);
-                AddCycleButton(container, editorPanel, pollTimer, "news.editor.toggle polltimer", R, RM - 0.0075f, 0.16f, 0.215f, c, ann.PollHours > 0);
-                if (!session.Publishes)
-                    AddEditorToggle(container, editorPanel, Msg("OptionPollClosed", player), "news.editor.toggle pollclosed", session.PollClosed, RM + 0.0075f, RR, c, 0.16f, 0.215f);
-            }
-
+            AddEditorSettings(container, player, session);
             AddEditorHints(container, player, session);
 
-            string footerPanel = editorPanel + ".Footer";
+            string footerPanel = EditorPanelName + ".Footer";
             container.Add(new CuiPanel { Image = { Color = "0 0 0 0" }, RectTransform = { AnchorMin = "0 0", AnchorMax = "1 0.115" } }, editorPanel, footerPanel);
             AddHairline(container, editorPanel, 0.115f, 0.035f, 0.965f);
 
@@ -5351,6 +5405,108 @@ namespace Oxide.Plugins
 
             ApplyFadeRamp(container, contentStart, 0.12f * anim, 0.38f * anim);
             SendUi(player, container);
+        }
+
+        private void RefreshEditor(BasePlayer player, EditorSession session, params string[] parts)
+        {
+            if (!IsOnScreen(player, UiScreen.Editor))
+            {
+                ShowEditor(player);
+                return;
+            }
+
+            var container = new Ui();
+            SetSurface(container, ContentName, Opaque(AdminSurface));
+            AddEditorSettings(container, player, session, parts);
+            SwapParts(player, container, ContentName);
+        }
+
+        private void AddEditorSettings(Ui container, BasePlayer player, EditorSession session, params string[] only)
+        {
+            const float R = 0.65f, RR = 0.965f, RM = 0.8075f;
+            const string editorPanel = ContentName;
+            var c = config.Colors;
+            var ann = session.Draft;
+            bool all = only.Length == 0;
+
+            if (all) AddEditorLabel(container, editorPanel, Msg("TypeLabel", player), 0.855f, 0.895f, c, R, RR);
+            const float chipGap = 0.006f;
+            float chipWidth = (RR - R - chipGap * (TypeNames.Length - 1)) / TypeNames.Length;
+            for (int i = 0; i < TypeNames.Length; i++)
+            {
+                if (!all && Array.IndexOf(only, "type" + i) < 0) continue;
+                bool selected = i == (int)ann.Type;
+                float left = R + i * (chipWidth + chipGap);
+                string typeColor = GetTypeColor((AnnouncementType)i);
+                string typeLabel = TypeLabel((AnnouncementType)i, player);
+                string chip = AddBox(container, editorPanel, Anchor(left, 0.8f), Anchor(left + chipWidth, 0.855f), selected ? typeColor : Ghost, "news.editor.settype " + TypeNames[i], "nb_type" + i);
+                AddLabelIn(container, chip, typeLabel, typeLabel.Length > 10 ? 7 : 9, selected ? "1 1 1 1" : typeColor);
+            }
+
+            if (all) AddEditorLabel(container, editorPanel, Msg("Options", player), 0.755f, 0.795f, c, R, RR);
+            bool discord = session.Publishes && DiscordConfigured;
+            string[] options = { "pin", "notify", discord ? "discord" : "poll", discord ? "poll" : null };
+            for (int i = 0; i < options.Length; i++)
+            {
+                string option = options[i];
+                if (option == null || (!all && Array.IndexOf(only, option) < 0)) continue;
+                bool on = option == "pin" ? ann.Pinned : option == "notify" ? session.Notify : option == "discord" ? session.Discord : session.Poll;
+                string text = option == "pin" ? "OptionPin" : option == "notify" ? (session.Publishes ? "OptionNotify" : "OptionNotifyEdit") : option == "discord" ? "OptionDiscord" : "OptionPoll";
+                float top = i < 2 ? 0.75f : 0.695f;
+                AddEditorToggle(container, Msg(text, player), option, on, i % 2 == 0 ? R : RM + 0.0075f, i % 2 == 0 ? RM - 0.0075f : RR, top - 0.05f, top, c);
+            }
+
+            if (all)
+            {
+                AddEditorLabel(container, editorPanel, Msg("AudienceLabel", player), 0.595f, 0.635f, c, R, RM);
+                AddEditorLabel(container, editorPanel, Msg("ExpireLabel", player), 0.595f, 0.635f, c, RM + 0.0075f, RR);
+            }
+            if (all || Array.IndexOf(only, "audience") >= 0)
+            {
+                string audience = string.IsNullOrEmpty(ann.Group) ? Msg("AudienceEveryone", player) : Msg("GroupOnly", player, ann.Group.ToUpper());
+                AddCycleButton(container, editorPanel, audience, "news.editor.toggle audience", R, RM - 0.0075f, 0.54f, 0.595f, c, !string.IsNullOrEmpty(ann.Group), "nb_audience");
+            }
+
+            if (all || Array.IndexOf(only, "expire") >= 0)
+            {
+                string expire = ann.ExpireDays <= 0 ? Msg("ExpireNever", player) : ann.ExpireDays == 1 ? Msg("ExpireAfterDay", player) : Msg("ExpireAfterDays", player, ann.ExpireDays);
+                AddCycleButton(container, editorPanel, expire, "news.editor.toggle expire", RM + 0.0075f, RR, 0.54f, 0.595f, c, ann.ExpireDays > 0, "nb_expire");
+
+                string expireInfo = string.Empty;
+                long now = NowTicks;
+                if (ann.ExpireDays > 0)
+                {
+                    if (!session.Publishes && !session.ExpireChanged && ann.ExpiresAt > now)
+                        expireInfo = Msg("ExpireInfo", player, LocalTime(ann.ExpiresAt), FormatSpan(ann.ExpiresAt - now, player));
+                    else if (!session.Publishes)
+                        expireInfo = Msg("ExpireInfo", player, LocalTime(now + ann.ExpireDays * TimeSpan.TicksPerDay), FormatSpan(ann.ExpireDays * TimeSpan.TicksPerDay, player));
+                    else
+                        expireInfo = Msg("ExpireCountsFromPublish", player);
+                }
+                container.Add(new CuiLabel { Text = { Text = expireInfo, FontSize = 9, Align = TextAnchor.UpperLeft, Color = c.TextMuted, Font = FontRegular }, RectTransform = { AnchorMin = "0.817 0.49", AnchorMax = "0.965 0.537" } }, editorPanel, "nb_expireinfo");
+            }
+
+            if (all)
+            {
+                AddEditorLabel(container, editorPanel, Msg("CountdownTitleField", player), 0.455f, 0.495f, c, R, RR);
+                AddEditorInput(container, editorPanel, "cdlabel", ann.CountdownLabel, MaxCountdownLabelChars, 0.4f, 0.455f, false, R, RR);
+                AddEditorLabel(container, editorPanel, Msg("CountdownTimeField", player), 0.355f, 0.395f, c, R, RR);
+                AddEditorInput(container, editorPanel, "cdtime", session.CountdownInput, 40, 0.3f, 0.355f, false, R, RR);
+                if (session.Poll) AddEditorLabel(container, editorPanel, Msg("PollTimerLabel", player), 0.215f, 0.255f, c, R, RR);
+            }
+
+            if (session.Poll && (all || Array.IndexOf(only, "polltimer") >= 0))
+            {
+                string pollTimer = ann.PollHours <= 0 ? Msg("PollTimerManual", player)
+                    : ann.PollHours == 1 ? Msg("PollTimerHour", player)
+                    : ann.PollHours == 24 ? Msg("PollTimerDay", player)
+                    : ann.PollHours % 24 == 0 ? Msg("PollTimerDays", player, ann.PollHours / 24)
+                    : Msg("PollTimerHours", player, ann.PollHours);
+                AddCycleButton(container, editorPanel, pollTimer, "news.editor.toggle polltimer", R, RM - 0.0075f, 0.16f, 0.215f, c, ann.PollHours > 0, "nb_polltimer");
+            }
+
+            if (session.Poll && !session.Publishes && (all || Array.IndexOf(only, "pollclosed") >= 0))
+                AddEditorToggle(container, Msg("OptionPollClosed", player), "pollclosed", session.PollClosed, RM + 0.0075f, RR, 0.16f, 0.215f, c);
         }
 
         private void ShowConfirmDialog(BasePlayer player, string title, string body, string confirmCommand)
@@ -5393,29 +5549,22 @@ namespace Oxide.Plugins
             SendUi(player, container);
         }
 
-        private void ShowPlayerSettings(BasePlayer player, bool redraw = false)
+        private void ShowPlayerSettings(BasePlayer player)
         {
+            FlushRedraw(player);
             var c = config.Colors;
-            var prefs = GetPrefs(player.userID);
-
             var container = new Ui();
-            if (!redraw)
+            container.Add(new CuiPanel
             {
-                FlushRedraw(player);
-                container.Add(new CuiPanel
-                {
-                    Image = { Color = "0 0 0 0.45", Material = BlurMaterial },
-                    RectTransform = { AnchorMin = "0 0", AnchorMax = "1 1" },
-                    CursorEnabled = true
-                }, "Overlay", ConfirmLayer, ConfirmLayer);
-            }
+                Image = { Color = "0 0 0 0.45", Material = BlurMaterial },
+                RectTransform = { AnchorMin = "0 0", AnchorMax = "1 1" },
+                CursorEnabled = true
+            }, "Overlay", ConfirmLayer, ConfirmLayer);
             int contentStart = container.Count;
-            string body = ConfirmLayer + ".Body";
-            container.Add(new CuiPanel { Image = { Color = "0 0 0 0" }, RectTransform = { AnchorMin = "0 0", AnchorMax = "1 1" } }, ConfirmLayer, body, body);
 
             const string min = "0.355 0.31", max = "0.645 0.69";
-            AddPanelShadow(container, body, min, max);
-            string panel = AddSurface(container, body, min, max, Opaque(c.PanelBg), RadiusPanel, null, ConfirmLayer + ".Settings", PanelRim);
+            AddPanelShadow(container, ConfirmLayer, min, max);
+            string panel = AddSurface(container, ConfirmLayer, min, max, Opaque(c.PanelBg), RadiusPanel, null, SettingsPanelName, PanelRim);
             AddTopSheen(container, panel, RadiusPanel);
 
             container.Add(new CuiLabel
@@ -5426,40 +5575,41 @@ namespace Oxide.Plugins
             AddGhostButton(container, panel, "✕", "news.confirm.close", "0.885 0.885", "0.945 0.955", c.TextNormal, 11);
             AddHairline(container, panel, 0.845f, 0.06f, 0.94f);
 
-            var rows = new[]
+            for (int i = 0; i < SettingNames.Length; i++)
             {
-                new[] { Msg("SettingSound", player), "sound", prefs.Sound ? "1" : "0", null },
-                new[] { Msg("SettingPopups", player), "popups", prefs.Popups ? "1" : "0", Msg("SettingPopupsHint", player) },
-                new[] { Msg("SettingJoin", player), "join", prefs.JoinPopup ? "1" : "0", null }
-            };
-            for (int i = 0; i < rows.Length; i++)
-            {
-                float top = 0.8f - i * 0.185f, bottom = top - 0.15f;
-                bool on = rows[i][2] == "1";
-                bool hasHint = rows[i][3] != null;
+                float top = 0.8f - i * SettingRowHeight, bottom = top - 0.15f;
+                bool hasHint = SettingNames[i] == "popups";
                 container.Add(new CuiLabel
                 {
-                    Text = { Text = rows[i][0], FontSize = 11, Align = hasHint ? TextAnchor.LowerLeft : TextAnchor.MiddleLeft, Color = c.TextTitle, Font = FontBold },
+                    Text = { Text = Msg(SettingKeys[i], player), FontSize = 11, Align = hasHint ? TextAnchor.LowerLeft : TextAnchor.MiddleLeft, Color = c.TextTitle, Font = FontBold },
                     RectTransform = { AnchorMin = Anchor(0.06f, hasHint ? bottom + 0.075f : bottom), AnchorMax = Anchor(0.7f, top) }
                 }, panel);
                 if (hasHint)
                 {
                     container.Add(new CuiLabel
                     {
-                        Text = { Text = rows[i][3], FontSize = 9, Align = TextAnchor.UpperLeft, Color = c.TextMuted, Font = FontRegular },
+                        Text = { Text = Msg("SettingPopupsHint", player), FontSize = 9, Align = TextAnchor.UpperLeft, Color = c.TextMuted, Font = FontRegular },
                         RectTransform = { AnchorMin = Anchor(0.06f, bottom), AnchorMax = Anchor(0.7f, bottom + 0.07f) }
                     }, panel);
                 }
-
-                string toggle = AddBox(container, panel, Anchor(0.76f, bottom + 0.03f), Anchor(0.94f, top - 0.03f), on ? c.ButtonPrimary : Ghost,
-                    "news.settings.toggle " + rows[i][1], null, on ? null : "1 1 1 0.14");
-                AddLabelIn(container, toggle, Msg(on ? "SettingOn" : "SettingOff", player), 10, on ? "1 1 1 1" : c.TextMuted);
+                AddSettingSwitch(container, player, i);
             }
 
             AddPrimaryButton(container, panel, Msg("Done", player), "news.confirm.close", "0.06 0.06", "0.94 0.16", c.ButtonPrimary);
 
-            if (!redraw) ApplyFadeRamp(container, contentStart, 0.1f, 0.26f);
+            ApplyFadeRamp(container, contentStart, 0.1f, 0.26f);
             SendUi(player, container);
+        }
+
+        private void AddSettingSwitch(Ui container, BasePlayer player, int row)
+        {
+            var c = config.Colors;
+            var prefs = GetPrefs(player.userID);
+            bool on = row == 0 ? prefs.Sound : row == 1 ? prefs.Popups : prefs.JoinPopup;
+            float top = 0.8f - row * SettingRowHeight;
+            string holder = AddHolder(container, SettingsPanelName, "nb_" + SettingNames[row], Anchor(0.76f, top - 0.12f), Anchor(0.94f, top - 0.03f));
+            string toggle = AddBox(container, holder, "0 0", "1 1", on ? c.ButtonPrimary : Ghost, "news.settings.toggle " + SettingNames[row], null, on ? null : "1 1 1 0.14");
+            AddLabelIn(container, toggle, Msg(on ? "SettingOn" : "SettingOff", player), 10, on ? "1 1 1 1" : c.TextMuted);
         }
 
         private void ShowDeleteConfirm(BasePlayer player, Announcement ann, int returnPage)
@@ -5523,9 +5673,6 @@ namespace Oxide.Plugins
             var container = new Ui();
             var c = config.Colors;
 
-            BeginScreen(container, fresh, AdminBackdrop);
-            int contentStart = container.Count;
-
             var names = Pool.Get<List<string>>();
             names.AddRange(config.Themes.Keys);
             int totalPages = Math.Max(1, Mathf.CeilToInt((float)names.Count / ThemesPerPage));
@@ -5538,11 +5685,9 @@ namespace Oxide.Plugins
             float padBottom = totalPages > 1 ? 0.064f : 0.026f;
             float panelH = headerH + padTop + rows * cardH + (rows - 1) * gapY + padBottom;
 
-            AddPanelShadow(container, ScreenName, Anchor(0.27f, 0.5f - panelH / 2f), Anchor(0.73f, 0.5f + panelH / 2f));
-
             string surface = Opaque(AdminSurface);
-            string mainPanel = AddSurface(container, ScreenName, Anchor(0.27f, 0.5f - panelH / 2f), Anchor(0.73f, 0.5f + panelH / 2f), surface, RadiusPanel, null, LayerName + ".Themes", PanelRim);
-            AddTopSheen(container, mainPanel, RadiusPanel);
+            const string mainPanel = ContentName;
+            int contentStart = OpenPanel(container, player, anim, fresh, AdminBackdrop, LayerName + ".Themes", Anchor(0.27f, 0.5f - panelH / 2f), Anchor(0.73f, 0.5f + panelH / 2f), surface);
 
             float headerBottom = 1f - headerH / panelH;
             AddHairline(container, mainPanel, headerBottom, 0.05f, 0.95f);

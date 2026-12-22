@@ -162,6 +162,7 @@ static class Previews
             H.Console(admin, "news.admin.search wipe");
             H.Console(admin, "news.admin.sort");
             H.Console(admin, "news.admin.sort");
+            Sim.Advance(1);   // these clicks share a cooldown: what they ask for is drawn when it ends
             H.Save(admin, outDir, "05c_admin_filtered");
             H.Console(admin, "news.admin.filter reset");
             H.Console(admin, "news.admin.sort");

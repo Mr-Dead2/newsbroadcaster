@@ -506,7 +506,7 @@ static class Tests
         H.Call("OnPlayerDisconnected", admin, "bye");
         H.Call("OnPlayerDisconnected", player, "bye");
         bool clean = true;
-        foreach (var f in new[] { "editors", "playersWithUiOpen", "adminSelections", "openPopups", "archivePages", "remindedPlayers", "readRewardTimers", "autoCloseTimers", "notificationTimers", "likeCooldowns", "voteCooldowns", "currentScreens", "toastNames", "archiveFilters", "adminViews", "redrawCooldowns", "redrawTimers" })
+        foreach (var f in new[] { "editors", "playersWithUiOpen", "adminSelections", "openPopups", "archivePages", "remindedPlayers", "readRewardTimers", "autoCloseTimers", "notificationTimers", "likeCooldowns", "voteCooldowns", "currentScreens", "drawnFrames", "toastNames", "archiveFilters", "adminViews", "redrawCooldowns", "redrawTimers" })
         {
             var coll = H.Get(f);
             int n = (int)coll.GetType().GetProperty("Count").GetValue(coll);
@@ -657,7 +657,7 @@ static class Tests
         H.Chat(player, "news");
         var arch = H.Live(player).ToList();
         Check(Fade(arch.First(e => (string)e["name"] == "NewsBroadcasterUI")) == 0.25f, "opening from nothing fades the background in");
-        var rows = arch.Where(e => System.Text.RegularExpressions.Regex.IsMatch((string)e["name"], @"^NewsBroadcasterUI\.List\.\d+$") && (string)e["parent"] == "NewsBroadcasterUI.List").ToList();
+        var rows = arch.Where(e => System.Text.RegularExpressions.Regex.IsMatch((string)e["name"], @"^nb_row\d+$") && (string)e["parent"] == "nb_content").ToList();
         Check(rows.Count == 2 && Fade(rows[0]) > 0 && Fade(rows[1]) > Fade(rows[0]), "archive rows cascade (later rows fade slower)");
         long rootId = (long)arch.First(e => (string)e["name"] == "NewsBroadcasterUI")["__id"];
         H.Console(player, $"news.view {H.Id(Ann0)} archive");
@@ -667,8 +667,9 @@ static class Tests
         H.Console(admin, "news.close.notif");
         H.Console(admin, "news.admin");
         Check(H.Live(admin).Any(e => Fade(e) > 0f), "admin list animates on open");
+        long beforeTick = Sim.ElementIds;
         H.Console(admin, $"news.admin.toggleselect {H.Id(Ann0)} 0");
-        Check(!H.Live(admin).Any(e => (string)e["name"] != "NewsBroadcasterUI" && Fade(e) > 0f), "admin refresh (select) is instant");
+        Check(Sim.ElementIds > beforeTick && !H.Live(admin).Any(e => (long)e["__id"] > beforeTick && Fade(e) > 0f), "admin refresh (select) is instant");
         H.Console(admin, "news.close");
 
         // toast fade-out + replacement
@@ -1200,8 +1201,9 @@ static class Tests
         long root = IdOf(player, "NewsBroadcasterUI");
         Check(root > 0 && Sim.Ui(player).CursorGrabs == 1, "opening the archive grabs the cursor once");
         int destroysBefore = Sim.Ui(player).DestroyCalls;
+        long beforeClick = Sim.ElementIds;
         Nav(player, "news.filter event");
-        Check(!H.Live(player).Any(e => (string)e["name"] != "NewsBroadcasterUI" && Fade(e) > 0f), "a click in the same screen redraws instantly (no fade)");
+        Check(Sim.ElementIds > beforeClick && !H.Live(player).Any(e => (long)e["__id"] > beforeClick && Fade(e) > 0f), "a click in the same screen redraws instantly (no fade)");
         Check(H.Live(player).Count(e => (string)e["name"] == "NewsBroadcasterUI.Screen") == 1 && !CuiWarnings().Any(), "the old view is swapped out in the same message");
         Nav(player, "news.search second");
         Nav(player, "news.search.clear");
@@ -1356,7 +1358,7 @@ static class Tests
         H.Console(admin, "news.editor.input title Epsilon draft");
         H.Console(admin, "news.editor.savedraft");
         H.Console(admin, $"news.admin.togglepin {H.Id(beta)} 0");
-        string[] RowTitles() => H.Live(admin).Where(e => System.Text.RegularExpressions.Regex.IsMatch((string)e["name"] ?? "", @"\.Admin\.\d+$"))
+        string[] RowTitles() => H.Live(admin).Where(e => System.Text.RegularExpressions.Regex.IsMatch((string)e["name"] ?? "", @"^nb_row\d+$")).OrderBy(e => (string)e["name"])
             .Select(e => H.Live(admin).Where(x => (string)x["parent"] == (string)e["name"]).SelectMany(x => x["components"].Children<JObject>()).Where(c => (string)c["type"] == "UnityEngine.UI.Text").Select(c => (string)c["text"]).First(t => !string.IsNullOrEmpty(t) && t != "✓")).ToArray();
         Check(H.Texts(admin).Contains("PUBLISHED") && H.Texts(admin).Contains("1 PINNED") && H.Texts(admin).Contains("1.3 PER POST") && H.Texts(admin).Contains("60% OF READS"), "stat cards: published, pinned, reads per post, like rate");
         Check(RowTitles().SequenceEqual(new[] { "BETA PATCH NOTES", "EPSILON DRAFT", "DELTA POLL", "GAMMA RULES", "ALPHA WIPE NEWS" }), "default order: pinned first, then newest");
@@ -2029,6 +2031,160 @@ static class Tests
         H.Console(player, $"news.view {H.Id(H.Ann(110))}");
         var bigCounter = H.Live(player).SelectMany(e => e["components"].Children<JObject>()).First(cc => (string)cc["text"] == "111/120");
         Check((int)bigCounter["fontSize"] == 8, "the counter between the arrows stays on one line with 100 posts and more");
+
+        // ---------------------------------------------------------------
+        Section("Light clicks: only what changed is sent, and it looks like a full redraw");
+        // What a player sees, whatever the elements are called and in which order they arrived (fades left out).
+        static string ScreenOf(BasePlayer p)
+        {
+            var live = H.Live(p).ToList();
+            string Node(JObject e)
+            {
+                var parts = e["components"].Children<JObject>().Select(cc => { var copy = (JObject)cc.DeepClone(); copy.Remove("fadeIn"); return copy.ToString(Newtonsoft.Json.Formatting.None); });
+                string own = (string)e["name"];
+                var children = own == "AddUI CreatedPanel" ? new List<string>() : live.Where(x => (string)x["parent"] == own).Select(Node).OrderBy(x => x, StringComparer.Ordinal).ToList();
+                return "{" + string.Join(",", parts) + "[" + string.Concat(children) + "]}";
+            }
+            return string.Join("\n", live.Where(e => Sim.RootLayers.Contains((string)e["parent"])).Select(Node).OrderBy(x => x, StringComparer.Ordinal));
+        }
+        var notTheSame = new List<string>();
+        // Clicks, notes how many elements that sent, then draws the same screen from nothing and compares.
+        int Sent(BasePlayer who, string click, params string[] fromNothing)
+        {
+            Sim.Advance(1);
+            long mark = Sim.ElementIds;
+            H.Console(who, click);
+            Sim.Advance(1);
+            int sent = (int)(Sim.ElementIds - mark);
+            string after = ScreenOf(who);
+            foreach (string line in fromNothing) { H.Console(who, line); Sim.Advance(1); }
+            if (ScreenOf(who) != after) notTheSame.Add(click);
+            return sent;
+        }
+        Fresh();
+        H.CfgSet("Discord.Enabled", true);
+        H.CfgSet("Discord.WebhookUrl", "https://discord.com/api/webhooks/1/x");
+        Sim.Permission.CreateGroup("vip", "VIP", 0);
+        for (int i = 1; i <= 12; i++) Post("Light " + i, "text " + i, i % 2 == 0 ? "Event" : "Info");
+        H.Console(admin, $"news.admin.togglepin {H.Id(H.AnnByTitle("Light 3"))} 0");
+        H.Console(admin, "news.close"); H.Console(admin, "news.close.notif"); H.Console(player, "news.close.notif");
+        H.Chat(player, "news");
+        int archiveSize = H.Live(player).Count();
+        int pageClick = Sent(player, "news.page 1", "news.close", "news.page 1");
+        int chipClick = Sent(player, "news.filter event", "news.close", "news.page 0");
+        Sent(player, "news.search light", "news.close", "news.page 0");
+        Sent(player, "news.search.clear", "news.close", "news.page 0");
+        Sent(player, "news.markread", "news.close", "news.page 0");
+        Check(notTheSame.Count == 0 && pageClick <= archiveSize - 28 && chipClick <= archiveSize - 28, $"archive pages, filters and searches leave the panel standing ({pageClick} elements instead of {archiveSize})" + string.Join(", ", notTheSame));
+        string light7 = H.Id(H.AnnByTitle("Light 7")), light8 = H.Id(H.AnnByTitle("Light 8")), light3 = H.Id(H.AnnByTitle("Light 3"));
+        H.Console(player, $"news.view {light7} archive");
+        int popupFull = H.Live(player).Count();
+        int nextClick = Sent(player, $"news.view {light8} archive", "news.close", $"news.view {light8} archive");
+        long frameBefore = IdOf(player, "NewsBroadcasterUI.Main");
+        Sent(player, $"news.view {light3} archive", "news.close", $"news.view {light3} archive");
+        Check(notTheSame.Count == 0 && nextClick <= popupFull - 28 && IdOf(player, "NewsBroadcasterUI.Main") != frameBefore, $"prev / next in a post does too ({nextClick} elements instead of {popupFull}); a pinned post still gets its gold frame" + string.Join(", ", notTheSame));
+        H.Console(player, "news.close");
+
+        H.Chat(admin, "news", "admin");
+        int adminSize = H.Live(admin).Count();
+        int tick = Sent(admin, $"news.admin.toggleselect {H.Id(H.AnnByTitle("Light 11"))} 0", "news.close", "news.admin.page 0");
+        Sent(admin, $"news.admin.toggleselect {light3} 0", "news.close", "news.admin.page 0");
+        Sent(admin, $"news.admin.toggleselect {light3} 0", "news.close", "news.admin.page 0");
+        Sent(admin, "news.admin.selectpage 0", "news.close", "news.admin.page 0");
+        Sent(admin, "news.admin.selectpage 0", "news.close", "news.admin.page 0");
+        Sent(admin, $"news.admin.toggleselect {H.Id(H.AnnByTitle("Light 12"))} 0", "news.close", "news.admin.page 0");
+        Sent(admin, "news.admin.clearsel 0", "news.close", "news.admin.page 0");
+        int untick = Sent(admin, "news.admin.clearsel 0", "news.close", "news.admin.page 0");
+        int sortClick = Sent(admin, "news.admin.sort", "news.close", "news.admin.page 0");
+        Sent(admin, "news.admin.page 2", "news.close", "news.admin.page 2");
+        Check(notTheSame.Count == 0 && tick < 75 && untick < 10 && sortClick <= adminSize - 28, $"News Management: ticking a post draws that row and the footer ({tick} elements instead of {adminSize})" + string.Join(", ", notTheSame));
+        // The list changed under an admin's hands: the row that was ticked is the one that gets drawn.
+        H.Console(admin, "news.close"); H.Chat(admin, "news", "admin");
+        Post("Pushed in by somebody else");
+        H.Console(admin, $"news.admin.toggleselect {H.Id(H.AnnByTitle("Light 12"))} 0");
+        Check(H.Texts(admin).Count(t => t == "LIGHT 12") == 1 && H.Texts(admin).Contains("1 SELECTED") && H.Texts(admin).Count(t => t == "✓") == 1 && !CuiWarnings().Any(), "a new post meanwhile does not mix up the rows");
+        H.Console(admin, "news.admin.clearsel 0");
+        H.Console(admin, "news.close.notif");
+
+        H.Console(admin, "news.admin.create");
+        int editorSize = H.Live(admin).Count(), biggest = 0;
+        foreach (string click in new[] { "news.editor.toggle pin", "news.editor.toggle notify", "news.editor.toggle discord", "news.editor.settype alert", "news.editor.settype event", "news.editor.settype event", "news.editor.toggle audience", "news.editor.toggle audience", "news.editor.toggle expire", "news.editor.toggle expire" })
+            biggest = Math.Max(biggest, Sent(admin, click, "news.close", "news.editor.back"));
+        Sent(admin, "news.editor.toggle poll", "news.close", "news.editor.back");
+        biggest = Math.Max(biggest, Sent(admin, "news.editor.toggle polltimer", "news.close", "news.editor.back"));
+        Check(notTheSame.Count == 0 && biggest <= 6, $"editor: an option draws itself, not the {editorSize} elements of the editor (at most {biggest})" + string.Join(", ", notTheSame));
+        H.Console(admin, "news.editor.input title Light poll"); H.Console(admin, "news.editor.input poll1 A"); H.Console(admin, "news.editor.input poll2 B");
+        long bodyField = ElementId(admin, isTextField);
+        H.Console(admin, "news.editor.toggle pin"); H.Console(admin, "news.editor.settype info");
+        Check(bodyField > 0 && ElementId(admin, isTextField) == bodyField, "...so the text fields stay as they are while clicking options");
+        H.Console(admin, "news.editor.save");
+        H.Console(admin, $"news.admin.edit {H.Id(H.AnnByTitle("Light poll"))}");
+        biggest = 0;
+        foreach (string click in new[] { "news.editor.toggle pollclosed", "news.editor.toggle notify", "news.editor.toggle expire", "news.editor.toggle discord" })
+            biggest = Math.Max(biggest, Sent(admin, click, "news.close", "news.editor.back"));
+        Check(notTheSame.Count == 0 && biggest <= 6, "the same when editing a live poll (CLOSE VOTING, RE-NOTIFY)" + string.Join(", ", notTheSame));
+        H.Console(admin, "news.editor.cancel");
+        H.Console(admin, "news.admin.themes");
+        int themesSize = H.Live(admin).Count(), themeClick = Sent(admin, "news.admin.settheme Ocean 0", "news.close", "news.admin.themes");
+        Check(notTheSame.Count == 0 && themeClick <= themesSize - 28, $"theme picker: the panel stays too ({themeClick} elements instead of {themesSize})" + string.Join(", ", notTheSame));
+        H.Console(admin, "news.close");
+
+        H.Chat(player, "news", "settings");
+        int switchClick = 0;
+        foreach (string setting in new[] { "sound", "popups", "join", "join" })
+            switchClick = Math.Max(switchClick, Sent(player, "news.settings.toggle " + setting, "news.confirm.close", "news.settings"));
+        Check(notTheSame.Count == 0 && switchClick <= 5, $"player settings: a switch draws itself ({switchClick} elements)" + string.Join(", ", notTheSame));
+        H.CfgSet("General.RoundedCorners", false);
+        H.Console(player, "news.confirm.close");
+        H.Chat(player, "news");
+        Sent(player, "news.page 1", "news.close", "news.page 1");
+        H.Chat(admin, "news", "admin");
+        Sent(admin, $"news.admin.toggleselect {light3} 0", "news.close", "news.admin.page 0");
+        Check(notTheSame.Count == 0 && !CuiWarnings().Any(), "square corners: the same" + string.Join(", ", notTheSame) + string.Join(" | ", CuiWarnings().Take(2)));
+
+        // ---------------------------------------------------------------
+        Section("Activity file: only changed posts are written anew, nothing gets lost");
+        Fresh();
+        for (int i = 0; i < 6; i++) Post("Busy " + i);
+        H.Console(null, "news.poll \"Busy poll\" \"x\" \"A|B|C\"");
+        string[] sets = { "ReadByPlayers", "LikedPlayers", "ReadRewardedPlayers", "LikeRewardedPlayers" };
+        string PlainActivity()
+        {
+            var type = H.T.GetNestedType("PostActivity", System.Reflection.BindingFlags.NonPublic);
+            var posts = new Dictionary<string, object>();
+            foreach (var ann in H.Announcements)
+            {
+                var plain = Activator.CreateInstance(type, true);
+                foreach (var field in sets.Append("PollVotes")) H.ASet(plain, field, H.AGet(ann, field));
+                if (sets.Any(f => Set(ann, f).Count > 0) || ((Dictionary<ulong, int>)H.AGet(ann, "PollVotes")).Count > 0) posts[H.Id(ann)] = plain;
+            }
+            return Newtonsoft.Json.JsonConvert.SerializeObject(new { Posts = posts }, Newtonsoft.Json.Formatting.Indented);
+        }
+        var dice = new Random(5);
+        int savesChecked = 0, savesWrong = 0;
+        for (int step = 0; step < 1500; step++)
+        {
+            var ann = H.Ann(dice.Next(H.Announcements.Count));
+            ulong id = 76561198000000000 + (ulong)dice.Next(12);
+            int kind = dice.Next(6);
+            if (kind < 4) { var ids = Set(ann, sets[kind]); if (!ids.Remove(id)) ids.Add(id); }
+            else { var pollVotesNow = (Dictionary<ulong, int>)H.AGet(ann, "PollVotes"); if (kind == 4) pollVotesNow[id] = dice.Next(3); else pollVotesNow.Remove(id); }
+            if (step % 3 != 0) continue;
+            SaveEverything();
+            savesChecked++;
+            if (Stored(ActivityJson) != PlainActivity()) savesWrong++;
+        }
+        Check(savesWrong == 0, $"{savesChecked} saves after random likes, reads, votes and rewards: the file is always what a plain save would write");
+        SaveEverything();
+        var textsBefore = H.Announcements.Cast<object>().Select(a => H.AGet(a, "ActivityText")).ToList();
+        Set(H.Ann(2), "LikedPlayers").Add(4242);
+        SaveEverything();
+        Check(Enumerable.Range(0, H.Announcements.Count).All(i => ReferenceEquals(textsBefore[i], H.AGet(H.Ann(i), "ActivityText")) == (i != 2)), "one like: one post is written anew, the text of the others is reused");
+        string activityFile = Stored(ActivityJson), newsFile = Stored(NewsJson);
+        Fresh(preBoot: () => { Sim.DataFiles[ActivityJson] = activityFile; Sim.DataFiles[NewsJson] = newsFile; });
+        Check(H.Announcements.Cast<object>().All(a => H.AGet(a, "ActivityText") != null) && !Stored(NewsJson).Contains("Activity"), "after a restart the texts are ready before the first save, and none of it is in News.json");
+        SaveEverything();
+        Check(Stored(ActivityJson) == activityFile, "...and saving again writes the same file");
 
         // ---------------------------------------------------------------
         Section("In-game test helper (tools/ingame-test/NewsBroadcasterTest.cs)");

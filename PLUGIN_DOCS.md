@@ -20,6 +20,7 @@ Requires **Oxide (uMod)**. Other plugins are only needed for the features that u
 Fixes and small improvements; the full list is in `CHANGELOG.md`. The config, data and language files of 1.0.0 are used as they are.
 
 - The ✕ in the editor keeps your post as unsaved, an unsaved post becomes a draft when you start another one, and an edit of a post that was deleted meanwhile carries on as a new post.
+- Clicks redraw only what they change, so the editor, News Management, the archive and prev / next feel smoother, and likes, reads and votes are saved in about a third of the time.
 - The toast shows above an open menu instead of behind it.
 - A poll whose time ran out can be opened again, and players who have a poll open see it close.
 - Posts with colours, bold or bigger text look right everywhere (see [Formatting](#formatting)).
@@ -481,7 +482,7 @@ Rust CUI can fade an element's graphic in when it appears (`FadeIn`) and out whe
 |---|---|
 | Opening any screen from nothing | Background fades in (0.25 s), then the content reveals top-to-bottom (0.15 s → 0.6 s) |
 | Switching screens (archive ↔ post, admin → editor) | The background and the mouse cursor stay; the new screen replaces the old one in one step and fades in briefly (about 0.2 s) |
-| Any click inside the same screen (filters, paging, prev/next, toggles, selection) | Instant redraw, nothing blinks |
+| Any click inside the same screen (filters, paging, prev/next, toggles, selection) | Instant, nothing blinks: the panel stays and only its content is swapped, or only the control that was clicked |
 | Toast | Fades in, fades out after `Notification.Duration` or when clicked |
 | Like / vote | Like button pops, result bars fade in; rest of the popup stays still |
 | Auto-closing popups | Live "CLOSES IN %TIME_LEFT%S" countdown |
@@ -604,7 +605,7 @@ What that lets you do (unload the plugin first, and load it again afterwards, or
 
 If a file can't be read when the plugin loads (a JSON typo after a manual edit, a half-written file after a crash), the console says which one and the file is **never written again** until you fix or delete it and reload the plugin, so nothing in it is lost. If it is `News.json`, the plugin starts without posts and writes none of the four files (the others belong to those posts). If it is one of the others, the plugin starts without what is in it and only that file is left alone. An admin who opens News Management is told.
 
-The lists of Steam IDs in `Activity.json` are written on one line each. That is ordinary JSON: a file with one id per line reads the same.
+The lists of Steam IDs in `Activity.json` are written on one line each. That is ordinary JSON: a file with one id per line reads the same. The plugin keeps the text of each post's lists in memory and only builds it again for posts that changed.
 
 ### `News.json`: one entry per post
 

@@ -64,6 +64,7 @@ The helper's config (`oxide/config/NewsBroadcasterTest.json`) holds the test gro
    - Try the tabs, the search, the sort, the bulk selection, pin and unpin, COPY, EDIT, PUBLISH on the draft, and the themes.
    - In the editor, type a countdown time of `2m`, tick CLOSE VOTING on a poll (the result goes to chat), PREVIEW.
    - Edit that poll again and untick CLOSE VOTING: players can vote again, and it stays open.
+   - Type in the editor's fields, then click types and options; tick posts in the list; flip the switches in `/news settings`; go through pages and prev / next. Only what you clicked changes, nothing flickers, typed text stays in its field, every button still reacts, and F1 stays free of "Unknown Parent".
 7. **Autosave:** type something in a new post, `disconnect`, reconnect, `/news admin`. The UNSAVED bar offers CONTINUE EDITING.
    - The ✕ in the editor does the same: it closes the editor and keeps the post. CANCEL throws it away.
    - With the UNSAVED bar showing, start another post and type a title: the unsaved one is now a draft (chat says so).

@@ -164,6 +164,7 @@ Open an issue, leave a review, or DM me on Discord — happy to fix bugs and con
 Fixes and small improvements. Replace the plugin file; your config, data and language files stay as they are. See `CHANGELOG.md` for the full list. Highlights:
 
 - The ✕ in the editor keeps your post as unsaved, and an unsaved post becomes a draft when you start another one
+- Smoother menus: a click redraws only what it changed, not the whole screen
 - New-post toasts show above an open menu instead of behind it
 - A timed poll can be opened again, and players who have a poll open see it close
 - Posts with colours, bold or bigger text look clean in titles, lists, toasts and on Discord

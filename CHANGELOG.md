@@ -10,6 +10,11 @@ Fixes and small improvements. Replace the plugin file and reload it: the config,
 - **SAVE CHANGES on a post that was deleted meanwhile** (by another admin, auto-delete or the storage limit) keeps your text as a new post instead of dropping it.
 - After an edit, CANCEL or the theme picker, News Management opens on the page it was on, not on page 1.
 
+#### Smoother and lighter
+- **A click redraws only what it changed.** An option or type in the editor and a switch in the player settings draw themselves: 3 or 4 UI elements instead of 105. The text fields stay as they are meanwhile. Ticking a post in News Management draws that row and the footer (62 elements instead of 319).
+- **The panel stays when you click around.** Pages, filters, search, sorting and prev / next in a post swap only the content: about a quarter less data for an archive page, half the elements for the next post.
+- **Likes, reads and votes are saved faster.** Only posts that changed are put into text again. With 3000 readers on each of 50 posts a save takes about 3 ms instead of 9 on the test machine.
+
 #### Notifications and polls
 - **The toast shows while a menu is open.** It was drawn behind the archive, a post or the editor, where it could not be read or clicked. It now shows at the top of the screen, above the menu.
 - **A timed poll can be opened again.** Unticking CLOSE VOTING on a poll whose time had run out closed it again a second later and announced the result a second time, in chat and on Discord. Its timer now starts again.
