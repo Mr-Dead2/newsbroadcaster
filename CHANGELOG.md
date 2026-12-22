@@ -48,6 +48,7 @@ Scheduled posts, smoother menus and many fixes. Replace the plugin file and relo
 - Clicking a post that was deleted meanwhile redraws the list. The click did nothing before (archive, prev / next and every button in News Management).
 - The type names (INFO, WARNING, ALERT, EVENT, UPDATE) are in the language file.
 - A read or like reward is not paid to a dead player, who would lose the items on respawn. It is paid the next time.
+- Reloading the plugin leaves nothing behind in the server's memory: a cache of numbers stayed there after every reload.
 - "1 VOTE" and "1 POST" instead of "1 VOTES" and "1 POSTS"; the `111/120` counter in the popup stays on one line.
 
 ## 1.0.0

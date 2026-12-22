@@ -521,6 +521,11 @@ static class Tests
         H.Call("Unload");
         Check(WrittenSince(pendingAtUnload).Contains("Activity") && Stored(ActivityJson).Contains(late.UserIDString) && !WrittenSince(pendingAtUnload).Contains("News"), "unload flushes pending data (only the files that changed)");
         Check(!UiOpen(late), "unload destroys UI");
+        // The reviewers' rule on docs.oxidemod.com ("Static instances"): static fields outlive the plugin, so a reload must not leave data in them.
+        var anyStatic = System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic;
+        var leftBehind = H.T.GetNestedTypes(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic).Where(t => !t.ContainsGenericParameters).Append(H.T)
+            .SelectMany(t => t.GetFields(anyStatic)).Where(f => !f.IsLiteral && !f.FieldType.IsArray && f.GetValue(null) is System.Collections.ICollection left && left.Count > 0).Select(f => f.Name).ToList();
+        Check(leftBehind.Count == 0, "unload leaves nothing behind in static fields" + string.Concat(leftBehind.Select(f => ", " + f)));
 
         // ---------------------------------------------------------------
         Section("Layout sanity: long title & long body, wide image frame");

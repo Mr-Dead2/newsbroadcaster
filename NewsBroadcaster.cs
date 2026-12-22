@@ -15,7 +15,7 @@ using Pool = Facepunch.Pool;
 namespace Oxide.Plugins
 {
     [Info("NewsBroadcaster", "DEDA", "1.1.0")]
-    [Description("In-game news announcements with notifications, archive, polls, likes, rewards and Discord webhooks")]
+    [Description("In-game news announcements with notifications, scheduled posts, archive, polls, likes, rewards and Discord webhooks")]
     public class NewsBroadcaster : RustPlugin
     {
         #region Fields & Constants
@@ -1953,6 +1953,7 @@ namespace Oxide.Plugins
             adminViews.Clear();
             redrawCooldowns.Clear();
             redrawTimers.Clear();
+            floatTexts.Clear();
 
             if (dirtyParts != DataParts.None) SaveData(DataParts.None);
             saveTimer?.Destroy();
