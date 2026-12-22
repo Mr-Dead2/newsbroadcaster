@@ -1,23 +1,23 @@
 {
   "$schema": "https://aka.ms/codetour-schema",
   "title": "NewsBroadcaster Plugin Architecture Tour",
-  "description": "A guided walkthrough of the single-file Rust/Oxide plugin (v1.0.1) for a new maintainer: state model, config and saving, the broadcast pipeline, UI generation, and the optional integrations it must degrade gracefully without.",
+  "description": "A guided walkthrough of the single-file Rust/Oxide plugin (v1.1.0) for a new maintainer: state model, config and saving, the broadcast pipeline, UI generation, and the optional integrations it must degrade gracefully without.",
   "ref": "main",
   "steps": [
     {
       "directory": ".",
       "title": "One File, Whole Plugin",
-      "description": "Situation: `NewsBroadcaster.cs` (~6000 lines) is the entire plugin. `PLUGIN_DOCS.md` is the admin/API reference, `CODEFLING_DESCRIPTION.md` is store copy, `previews/` holds rendered screenshots.\n\nThere is no server here, but `tools/test-harness/run.sh` compiles the plugin as C# 6/7 against .NET Framework 4.8 with stand-ins for the Oxide/Rust APIs, runs ~560 functional checks and can render every screen to PNG. A real server reload (`oxide.reload NewsBroadcaster`) is still the final check."
+      "description": "Situation: `NewsBroadcaster.cs` (~6400 lines) is the entire plugin. `PLUGIN_DOCS.md` is the admin/API reference, `CODEFLING_DESCRIPTION.md` is store copy, `previews/` holds rendered screenshots.\n\nThere is no server here, but `tools/test-harness/run.sh` compiles the plugin as C# 6/7 against .NET Framework 4.8 with stand-ins for the Oxide/Rust APIs, runs ~630 functional checks and can render every screen to PNG. A real server reload (`oxide.reload NewsBroadcaster`) is still the final check."
     },
     {
       "file": "NewsBroadcaster.cs",
       "line": 22,
       "title": "Plugin Identity & Optional Integrations",
-      "description": "The `[Info]` attribute (line 17) carries the version (`1.0.1`) — bump it together with `PLUGIN_DOCS.md`.\n\n`[PluginReference]` wires up `ImageLibrary`, `Notify`, `ServerRewards`, `Economics` as *optional* plugins. Every call site null-checks and `IsLoaded`-checks them: a server without ServerRewards still broadcasts news fine, just without point payouts."
+      "description": "The `[Info]` attribute (line 17) carries the version (`1.1.0`) — bump it together with `PLUGIN_DOCS.md`.\n\n`[PluginReference]` wires up `ImageLibrary`, `Notify`, `ServerRewards`, `Economics` as *optional* plugins. Every call site null-checks and `IsLoaded`-checks them: a server without ServerRewards still broadcasts news fine, just without point payouts."
     },
     {
       "file": "NewsBroadcaster.cs",
-      "line": 1085,
+      "line": 1127,
       "title": "Who Sees What: CanSee",
       "description": "One rule decides what a player may see: the post is published (not a `Draft`), not past its auto-delete time, and meant for everyone or for one of the player's Oxide groups (admins see every group).\n\nEverything player-facing goes through it: the archive (`ShowHistory` walks `GetDisplayOrder()`, the cached pinned-first list, and keeps what `CanSee` and the filter chips / search allow), `NewestFor` (use it instead of `announcements[0]`), `CountUnread(player)`, `NotifyPlayers`, and the `news.view` / `news.like` / `news.vote` commands. Only the admin list shows everything.\n\n`announcements` is kept newest-first (every new post is inserted at index 0), so nothing is sorted for a draw. There is no LINQ in the plugin; a list that is only needed for one screen comes from `Facepunch.Pool` and is given back."
     },
@@ -34,7 +34,7 @@
         }
       },
       "title": "Per-Player State Lives in Parallel Dictionaries",
-      "description": "Everything keyed by `ulong` SteamID: open UI, auto-close and toast timers, `editors` (an `EditorSession` per admin: draft + toggles), read-reward timers, bulk selections, like/vote cooldowns, `openPopups` (the id of the post in the open popup), archive pages, the once-per-session reminder set, and `redrawCooldowns` / `redrawTimers` (the cooldown on page / filter / search redraws, see `RedrawThrottled`).\n\nGotcha: there is no player session object. A new dictionary needs a matching removal in `OnPlayerDisconnected` and `Unload` — the test suite checks every one by name.\n\n`scheduleTimer` is the one timer for the next auto-delete or poll closing (`ScheduleNextCheck`); `dirtyParts`/`saveTimer` drive the debounced save path (next steps)."
+      "description": "Everything keyed by `ulong` SteamID: open UI, auto-close and toast timers, `editors` (an `EditorSession` per admin: draft + toggles), read-reward timers, bulk selections, like/vote cooldowns, `openPopups` (the id of the post in the open popup), archive pages, the once-per-session reminder set, and `redrawCooldowns` / `redrawTimers` (the cooldown on page / filter / search redraws, see `RedrawThrottled`).\n\nGotcha: there is no player session object. A new dictionary needs a matching removal in `OnPlayerDisconnected` and `Unload` — the test suite checks every one by name.\n\n`scheduleTimer` is the one timer for the next scheduled post, auto-delete or poll closing (`ScheduleNextCheck`); `dirtyParts`/`saveTimer` drive the debounced save path (next steps)."
     },
     {
       "file": "NewsBroadcaster.cs",
@@ -49,7 +49,7 @@
         }
       },
       "title": "The Announcement Record",
-      "description": "`Announcement` is the one data shape everything revolves around: stored in `News.json` (`NewsData.Announcements`), rendered by every screen, sent to Discord and hooks.\n\n`LikedPlayers`/`ReadByPlayers`/`ReadRewardedPlayers`/`LikeRewardedPlayers` are per-post sets of SteamIDs — read tracking (NEW badges) and reward-once logic live here. The sets are created with the record, so code never null-checks them. They are `[JsonIgnore]`: they are stored apart, in `Activity.json` (`PostActivity`, by post id), together with `PollVotes`.\n\nNow a post can carry a poll: `PollOptions` (2-4 strings), `PollVotes` (SteamID → option index) and `PollClosed`. \"Mark all read\" is not stored per post but as one timestamp per player in `PlayerData.ReadAllUpTo` (`Players.json`), so read counts stay honest."
+      "description": "`Announcement` is the one data shape everything revolves around: stored in `News.json` (`NewsData.Announcements`), rendered by every screen, sent to Discord and hooks.\n\n`LikedPlayers`/`ReadByPlayers`/`ReadRewardedPlayers`/`LikeRewardedPlayers` are per-post sets of SteamIDs — read tracking (NEW badges) and reward-once logic live here. The sets are created with the record, so code never null-checks them. They are `[JsonIgnore]`: they are stored apart, in `Activity.json` (`PostActivity`, by post id), together with `PollVotes`.\n\nA post can carry a poll: `PollOptions` (2-4 strings), `PollVotes` (SteamID → option index) and `PollClosed`. A draft can carry a schedule: `PublishAt`, `Repeat` and `RepeatFrom` (see Scheduled Posts). \"Mark all read\" is not stored per post but as one timestamp per player in `PlayerData.ReadAllUpTo` (`Players.json`), so read counts stay honest."
     },
     {
       "file": "NewsBroadcaster.cs",
@@ -83,9 +83,9 @@
     },
     {
       "file": "NewsBroadcaster.cs",
-      "line": 1815,
+      "line": 1964,
       "title": "Cleanup Mirrors the State Dictionaries",
-      "description": "`OnPlayerDisconnected` is the teardown checklist for the dictionaries from the Fields step. `Init()` (line 1387) is the mirror image at startup: register permissions, then `LoadAnnouncements()` reads the four data files as they are (no repairs, no old formats), attaches each post's activity by id, and drops markers and autosaves nobody needs any more.\n\n`OnServerInitialized` runs `CheckScheduled` once: it deletes what expired and closes polls that ran out while the server was down, then sets one timer for whatever is due next (none when nothing is scheduled).\n\n`OnPlayerSleepEnded` (line 1729) shows the newest unseen post and sends the 'N unread' reminder once per session."
+      "description": "`OnPlayerDisconnected` is the teardown checklist for the dictionaries from the Fields step. `Init()` (line 1516) is the mirror image at startup: register permissions, then `LoadAnnouncements()` reads the four data files as they are (no repairs, no old formats), attaches each post's activity by id, and drops markers and autosaves nobody needs any more.\n\n`OnServerInitialized` runs `CheckScheduled` once: it deletes what expired, closes polls that ran out and publishes the scheduled posts whose time came while the server was down, then sets one timer for whatever is due next (none when nothing is waiting).\n\n`OnPlayerSleepEnded` (line 1878) shows the newest unseen post and sends the 'N unread' reminder once per session."
     },
     {
       "file": "NewsBroadcaster.cs",
@@ -100,35 +100,41 @@
         }
       },
       "title": "The Broadcast Pipeline",
-      "description": "`CreateAnnouncement` → insert at index 0 → `SaveAnnouncements()` → register the image with ImageLibrary → `OnNewsBroadcast` hook. `news.show`, `news.poll` (line 1954) and the editor's save button all go through it, then `SendToDiscord` and `NotifyPlayers`.\n\n`NotifyPlayers` shows a toast (or the popup when toasts are disabled) to every viewer, never forces a popup over an open NewsBroadcaster screen (those players get the toast above the menu, on the `Overlay` layer), and marks the post as seen so respawning doesn't show it again."
+      "description": "`CreateAnnouncement` → insert at index 0 → `SaveAnnouncements()` → register the image with ImageLibrary → `OnNewsBroadcast` hook. `news.show`, `news.poll` (line 2151) and the editor's save button all go through it, then `SendToDiscord` and `NotifyPlayers`.\n\n`NotifyPlayers` shows a toast (or the popup when toasts are disabled) to every viewer, never forces a popup over an open NewsBroadcaster screen (those players get the toast above the menu, on the `Overlay` layer), and marks the post as seen so respawning doesn't show it again."
     },
     {
       "file": "NewsBroadcaster.cs",
-      "line": 2123,
+      "line": 1563,
+      "title": "Scheduled Posts",
+      "description": "A scheduled post is a draft with a `PublishAt`, so everything that hides drafts from players hides it too. When `scheduleTimer` fires, `CheckScheduled` calls `PublishDue`, which sends every draft that is due through `GoLive` (line 2041); the PUBLISH button and `news.publish` use the same method.\n\nA repeating post never goes live itself: `GoLive` publishes a copy with a new id, and `MoveToNextTime` moves the draft (and its countdown) on past every time that was missed. `NextPublish` (line 1270) counts in local time from `RepeatFrom`, so 19:00 stays 19:00 when the clocks change, and \"monthly\" keeps its weekday of the month.\n\n`ParseTime` (line 1202) reads what admins type: `19:00`, `7pm`, `thu 19:00`, `2d 4h` or a date. In the editor the SCHEDULE button has its own command (`news.editor.schedule`), so clearing the time right before the click can never broadcast the post."
+    },
+    {
+      "file": "NewsBroadcaster.cs",
+      "line": 2370,
       "title": "Player Entry Point: /news",
-      "description": "The chat command dispatches `latest`, `read` (mark all read), `admin` (admins only), `help`, and otherwise opens the archive (`ShowHistory`). Everything else players do is a console command bound to a CUI button (`news.view`, `news.like`, `news.vote`, `news.page`, `news.markread`).\n\nPage, filter and search clicks (`news.page`, `news.filter`, `news.search`, and their `news.admin.*` twins) store what was picked and call `RedrawThrottled` (line 2228): at most one redraw per 0.4 s per player; a click inside the cooldown is drawn when it ends, so none is lost."
+      "description": "The chat command dispatches `latest`, `read` (mark all read), `admin` (admins only), `help`, and otherwise opens the archive (`ShowHistory`). Everything else players do is a console command bound to a CUI button (`news.view`, `news.like`, `news.vote`, `news.page`, `news.markread`).\n\nPage, filter and search clicks (`news.page`, `news.filter`, `news.search`, and their `news.admin.*` twins) store what was picked and call `RedrawThrottled` (line 2475): at most one redraw per 0.4 s per player; a click inside the cooldown is drawn when it ends, so none is lost."
     },
     {
       "file": "NewsBroadcaster.cs",
-      "line": 4084,
+      "line": 4417,
       "title": "CUI Is Built Fresh, Every Time",
-      "description": "`ShowPopup` is representative: tear down (`DestroyUI`), then build a `CuiElementContainer` with hand-computed anchors — always via `Anchor()`/`F()` so floats are culture-invariant.\n\nA redraw of the same screen keeps the panel and swaps only its content (`OpenPanel`). Some clicks redraw even less: `AddLikeButton` (line 4066) swaps just the heart and `AddPollBlock` (line 4333) just the poll so the reader keeps their scroll position, an editor option draws itself (`RefreshEditor`), and editor text input doesn't rebuild the editor so fields keep focus.\n\n`PopupOrigin` decides the footer button (archive / back to archive / back to editor), auto-close (broadcasts only) and read tracking (never for previews).\n\nStyle helpers: `AddSurface` (line 3876) builds rounded panels, cards and the main button from corner textures generated in `GenerateCornerTextures` (line 3677); corner pieces are always opaque (translucent colours are blended onto the surface below, see `ColorUnder`). A rounded shape costs eight elements, so everything small goes through `AddBox` (line 3890), a flat box of one element: `AddPill`, `AddGhostButton`, chips, fields, check boxes. Plus `AddPrimaryButton`, `AddPanelShadow`, `AddCornerMasks`, `AddBackdrop` — reuse them so new screens match and stay light (the tests check element counts).\n\nAnimation: every view starts with `OpenScreen` (line 3604) and ends with `ApplyFadeRamp` (line 3644), which gives each element a FadeIn that grows with its position in the container, so screens reveal top-to-bottom. Redraws of the same admin screen pass 0 and are instant.\n\nEach view is drawn into `ScreenName` inside the root layer (`OpenScreen` + `OpenPanel`). The root holds the backdrop and the mouse cursor and is only created when the menu opens; a redraw swaps the view in one step (`destroyUi`), so nothing blinks and the cursor never jumps.\n\nEvery screen is built in a `Ui` (the plugin's own `CuiElementContainer`): labels and other leaves get no name, parents get a short `nb_` one, and the container remembers the opaque colour of each surface. Everything is sent through `SendUi` / `UiJson`, which makes texts safe for the game's JSON reader (a text must not end with a backslash, straight quotes become typographic ones). `SwapUi` replaces one named part of a screen in a single message."
+      "description": "`ShowPopup` is representative: tear down (`DestroyUI`), then build a `CuiElementContainer` with hand-computed anchors — always via `Anchor()`/`F()` so floats are culture-invariant.\n\nA redraw of the same screen keeps the panel and swaps only its content (`OpenPanel`). Some clicks redraw even less: `AddLikeButton` (line 4399) swaps just the heart and `AddPollBlock` (line 4666) just the poll so the reader keeps their scroll position, an editor option draws itself (`RefreshEditor`), and editor text input doesn't rebuild the editor so fields keep focus.\n\n`PopupOrigin` decides the footer button (archive / back to archive / back to editor), auto-close (broadcasts only) and read tracking (never for previews).\n\nStyle helpers: `AddSurface` (line 4209) builds rounded panels, cards and the main button from corner textures generated in `GenerateCornerTextures` (line 4010); corner pieces are always opaque (translucent colours are blended onto the surface below, see `ColorUnder`). A rounded shape costs eight elements, so everything small goes through `AddBox` (line 4223), a flat box of one element: `AddPill`, `AddGhostButton`, chips, fields, check boxes. Plus `AddPrimaryButton`, `AddPanelShadow`, `AddCornerMasks`, `AddBackdrop` — reuse them so new screens match and stay light (the tests check element counts).\n\nAnimation: every view starts with `OpenScreen` (line 3937) and ends with `ApplyFadeRamp` (line 3977), which gives each element a FadeIn that grows with its position in the container, so screens reveal top-to-bottom. Redraws of the same admin screen pass 0 and are instant.\n\nEach view is drawn into `ScreenName` inside the root layer (`OpenScreen` + `OpenPanel`). The root holds the backdrop and the mouse cursor and is only created when the menu opens; a redraw swaps the view in one step (`destroyUi`), so nothing blinks and the cursor never jumps.\n\nEvery screen is built in a `Ui` (the plugin's own `CuiElementContainer`): labels and other leaves get no name, parents get a short `nb_` one, and the container remembers the opaque colour of each surface. Everything is sent through `SendUi` / `UiJson`, which makes texts safe for the game's JSON reader (a text must not end with a backslash, straight quotes become typographic ones). `SwapUi` replaces one named part of a screen in a single message."
     },
     {
       "file": "NewsBroadcaster.cs",
-      "line": 4815,
+      "line": 5148,
       "title": "Admin Screens",
-      "description": "`ShowAdminList` is the News Management dashboard: stat cards (`AddAdminStats`), tabs with counts, a sort button and a search box (`AddAdminToolbar`), one `AddAdminRow` per post and a footer with the bulk actions and the pager (`AddAdminFooter`). It is laid out in units through the small `Grid` struct instead of raw anchor fractions.\n\n`FillAdminOrder(userId, list)` fills a pooled list as that admin has it filtered and sorted (`adminViews`); bulk selection lives in `adminSelections`. Every button is a `news.admin.*` console command that goes through `AdminPlayer(arg)`.\n\nIf the admin left the editor without saving (the ✕, a disconnect, a restart, a reload), `autosaveData.EditorAutosaves` still holds the session and the list shows the UNSAVED bar (`AddUnsavedBanner`).\n\n`ShowEditor` (line 5339: type chips, option toggles incl. ADD POLL, poll option fields, preview) and `ShowThemeSelection` share the same admin colours (`AdminSurface`, `AdminSurfaceRaised`, …)."
+      "description": "`ShowAdminList` is the News Management dashboard: stat cards (`AddAdminStats`), tabs with counts, a sort button and a search box (`AddAdminToolbar`), one `AddAdminRow` per post and a footer with the bulk actions and the pager (`AddAdminFooter`). It is laid out in units through the small `Grid` struct instead of raw anchor fractions.\n\n`FillAdminOrder(userId, list)` fills a pooled list as that admin has it filtered and sorted (`adminViews`); bulk selection lives in `adminSelections`. Every button is a `news.admin.*` console command that goes through `AdminPlayer(arg)`.\n\nIf the admin left the editor without saving (the ✕, a disconnect, a restart, a reload), `autosaveData.EditorAutosaves` still holds the session and the list shows the UNSAVED bar (`AddUnsavedBanner`).\n\n`ShowEditor` (line 5692: type chips, option toggles incl. ADD POLL, PUBLISH AT and REPEAT, poll option fields, preview) and `ShowThemeSelection` share the same admin colours (`AdminSurface`, `AdminSurfaceRaised`, …)."
     },
     {
       "file": "NewsBroadcaster.cs",
-      "line": 5804,
+      "line": 6182,
       "title": "Rewards: Optional Plugins, Once Per Player",
       "description": "`GiveRewards` hands items over with `player.GiveItem` (the game drops them in front of the player when the inventory is full), adds ServerRewards points with a plain `ulong` id (newer Rust wraps `userID`, which ServerRewards can't read), and deposits Economics currency.\n\n`CanGrantRewardBundle` checks everything first; if a needed plugin is missing nothing is paid and nothing is recorded, so the reward can be paid later. Who was paid is saved through `MarkDirty`, like the like or read itself."
     },
     {
       "file": "NewsBroadcaster.cs",
-      "line": 5894,
+      "line": 6272,
       "title": "Discord Is Fire-and-Forget",
       "description": "`SendToDiscord` is a no-op unless the webhook is configured. `webrequest.Enqueue` posts asynchronously and only logs failures — a bad webhook never breaks a broadcast. `allowed_mentions` lets only the configured `RoleMention` ping (`@everyone`/`@here` are allowed only when that setting contains them)."
     },

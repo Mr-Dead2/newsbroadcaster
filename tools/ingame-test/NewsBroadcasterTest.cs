@@ -20,7 +20,7 @@ namespace Oxide.Plugins
 
         private const string Author = "NBTEST";
         private const string DataFile = "NewsBroadcasterTest";
-        private static readonly string[] HookKeys = { "id", "title", "author", "type", "timestamp", "date", "text", "imageUrl", "likes", "pinned", "pollOptions", "pollVotes", "pollResults", "draft", "group", "expiresAt", "pollEndsAt", "countdownTo" };
+        private static readonly string[] HookKeys = { "id", "title", "author", "type", "timestamp", "date", "text", "imageUrl", "likes", "pinned", "pollOptions", "pollVotes", "pollResults", "draft", "publishAt", "repeat", "group", "expiresAt", "pollEndsAt", "countdownTo" };
 
         private TestConfig config;
         private TestData data;
@@ -184,6 +184,7 @@ namespace Oxide.Plugins
                 "  nbtest.long [chars]        one post with a very long text (default 11500 characters)",
                 "  nbtest.countdown [sec]     a post whose countdown ends in sec seconds (default 90), shown to everyone online",
                 "  nbtest.poll [hours]        a poll that closes after hours (default 1), shown to everyone online",
+                "  nbtest.schedule [sec] [repeat]  a post that goes live by itself in sec seconds (default 30); repeat: daily, weekly, 2weeks, monthly",
                 "  nbtest.group               a post only the test group sees (creates the group)",
                 "  nbtest.flood [n] [sec]     n posts, one every sec seconds, with toasts (default 5 every 2 s)",
                 "  nbtest.show [player] [id]  open a post for a player (default: you, newest post)",
@@ -304,6 +305,17 @@ namespace Oxide.Plugins
             int hours = Math.Max(0, arg.GetInt(0, 1));
             string id = Create(new Dictionary<string, object> { ["title"] = $"Poll test ({(hours == 0 ? "no timer" : hours + " h")})", ["type"] = "Event", ["pollOptions"] = new[] { "Option A", "Option B", "Option C" }, ["pollHours"] = hours, ["text"] = "Vote, change your vote, and ask a second player to vote.", ["notify"] = true });
             Reply(arg, id == null ? "nbtest.poll: not created." : $"nbtest.poll: created ({id}). The result is announced in chat when it closes.");
+        }
+
+        [ConsoleCommand("nbtest.schedule")]
+        private void CmdSchedule(ConsoleSystem.Arg arg)
+        {
+            if (!Ready(arg)) return;
+            int seconds = Math.Max(5, arg.GetInt(0, 30));
+            string repeat = arg.GetString(1);
+            string id = Create(new Dictionary<string, object> { ["title"] = $"Schedule test ({seconds} s)", ["type"] = "Update", ["publishAt"] = DateTime.UtcNow.AddSeconds(seconds), ["repeat"] = repeat, ["text"] = "This post went live by itself.", ["notify"] = true });
+            string stored = Value(id == null ? null : Get(id), "repeat");
+            Reply(arg, id == null ? "nbtest.schedule: not created." : $"nbtest.schedule: goes live in {seconds} s ({id}){(string.IsNullOrEmpty(stored) ? string.Empty : ", then " + stored + ": the schedule stays in News Management")}. Until then only News Management shows it.");
         }
 
         [ConsoleCommand("nbtest.group")]
@@ -476,6 +488,13 @@ namespace Oxide.Plugins
             check(draft != null && !draftListed && !hooksSeen.Contains("OnNewsBroadcast:" + draft), "a draft is stored, not listed for players, not broadcast");
             check(Value(Get(draft), "draft") == "True" && Value(post, "draft") == "False", "the payload says which post is a draft");
             if (player != null) check(!Show(player, draft), "a draft can't be opened by API_ShowNews");
+
+            DateTime later = DateTime.UtcNow.AddDays(3);
+            string planned = Create(new Dictionary<string, object> { ["title"] = "nbtest scheduled", ["publishAt"] = later, ["repeat"] = "weekly" });
+            made.Add(planned);
+            var plannedPost = Get(planned);
+            check(Value(plannedPost, "draft") == "True" && Value(plannedPost, "repeat") == "weekly" && Value(plannedPost, "publishAt") == later.Ticks.ToString(), "publishAt and repeat are stored, the post waits as a draft");
+            check(!hooksSeen.Contains("OnNewsBroadcast:" + planned), "...and is not broadcast before its time");
 
             string poll = Create(new Dictionary<string, object> { ["title"] = "nbtest poll", ["pollOptions"] = new[] { "A", "B", " ", "C" }, ["pollHours"] = 2 });
             made.Add(poll);

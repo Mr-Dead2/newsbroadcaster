@@ -1,8 +1,19 @@
 # Changelog
 
-## 1.0.1
+## 1.1.0
 
-Fixes and small improvements. Replace the plugin file and reload it: the config, data and language files of 1.0.0 are used as they are.
+Scheduled posts, smoother menus and many fixes. Replace the plugin file and reload it: the config, data and language files of 1.0.0 are used as they are.
+
+#### Scheduled posts
+- **Posts that publish themselves.** Type a time in the editor's new **PUBLISH AT** field: `19:00`, `7pm`, `thu 19:00`, `2d 4h` or `2026-11-12 19:00`. The line below it says which day and time that is, and the main button becomes **SCHEDULE ANNOUNCEMENT**.
+- **REPEAT:** every day, every week, every 2 weeks or every month. Each time a new copy goes live with its own likes, reads and votes. **EVERY MONTH** keeps the weekday, so a post on the first Thursday comes back every first Thursday, like Rust's forced wipe.
+- A scheduled post is a draft until its time: players don't see it. News Management shows it as `SCHEDULED` with `PUBLISHES IN 2D 4H`.
+- **NOTIFY ONLINE PLAYERS** and **POST TO DISCORD** count when the post goes live. Drafts remember both now, too.
+- If the server was off at that time, the post goes live when it starts. A repeating one goes live once, not once for every time it missed.
+- A countdown moves along with each repeat, and of a pinned repeating post only the newest copy stays pinned.
+- **Console:** `news.schedule <index|id> <time> [daily|weekly|2weeks|monthly]` schedules a draft, `news.schedule <index|id> off` stops it.
+- **Other plugins:** `publishAt` and `repeat` for `API_CreateNews`, and in the payload of `API_GetNews`.
+- **COUNTS DOWN TO** takes the same times, so `thu 19:00` and `7pm` work there as well.
 
 #### What you typed is never lost
 - **The ✕ in the editor keeps your post.** It sits next to "CHANGES ARE SAVED AUTOMATICALLY" but threw everything away, like CANCEL. Now it closes the editor, and News Management shows the post as UNSAVED. CANCEL still discards it.
@@ -29,8 +40,10 @@ Fixes and small improvements. Replace the plugin file and reload it: the config,
 - `news.resend` on a draft says that it is a draft instead of "sent to 0 players".
 - The hook payload has two more keys: `pollResults` (votes per option, so a plugin can act on the winner in `OnNewsPollClosed`) and `draft`.
 - Pinning or deleting a draft fires no hook, as documented.
+- `countdownTo` given to `API_CreateNews` in ticks is stored exactly; it could be a few microseconds off.
 
 #### Smaller things
+- A draft that another admin published while you had it open: saving it notified everyone a second time. It is now saved as an edit of the live post, and the chat says so.
 - The editor, `news.show` and `news.poll` say when `StripLinksFromBody` took a link out of the text.
 - Clicking a post that was deleted meanwhile redraws the list. The click did nothing before (archive, prev / next and every button in News Management).
 - The type names (INFO, WARNING, ALERT, EVENT, UPDATE) are in the language file.

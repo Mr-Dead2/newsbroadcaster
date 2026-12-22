@@ -121,8 +121,11 @@ public static class H
         foreach (var field in Sim.Ui(p).Elements.SelectMany(e => e["components"].Children<JObject>()).Where(c => (string)c["type"] == "UnityEngine.UI.InputField"))
         {
             string command = (string)field["command"] + " ";
-            string line = cmd + " " + rest;
-            if (line.StartsWith(command)) field["text"] = line.Substring(command.Length).Replace("\\n", "\n");
+            string line = cmd + " " + rest + " ";
+            if (!line.StartsWith(command)) continue;
+            string typed = line.Substring(command.Length).TrimEnd(' ').Replace("\\n", "\n");
+            if (typed.Length > 0) field["text"] = typed;
+            else field.Remove("text");
         }
     }
 

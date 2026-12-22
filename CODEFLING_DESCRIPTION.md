@@ -1,6 +1,6 @@
-# NewsBroadcaster 1.0.1
+# NewsBroadcaster 1.1.0
 
-**A clean, modern in-game news system for Rust — popups, polls, event countdowns, drafts, VIP-only posts, archive with filters, search and unread tracking, likes & rewards, Discord and themes, all managed from an in-game admin UI.**
+**A clean, modern in-game news system for Rust — popups, scheduled posts, polls, event countdowns, drafts, VIP-only posts, archive with filters, search and unread tracking, likes & rewards, Discord and themes, all managed from an in-game admin UI.**
 
 NewsBroadcaster pushes clean, modern announcements straight to your players: title, image, body text and a coloured type badge, wrapped in a polished CUI. Players get a toast the moment something is posted and can browse the full archive any time with `/news`.
 
@@ -10,6 +10,7 @@ NewsBroadcaster pushes clean, modern announcements straight to your players: tit
 
 - **Premium, modern UI** — rounded anti-aliased corners on panels, cards and pictures, soft shadows, a blurred background and article-style popups, all in your theme colours.
 - **Smooth animations** — screens reveal top-to-bottom, archive rows cascade in, toasts fade in and out, likes pop, poll bars fade in, and auto-closing popups show a live countdown. All client-side: no lag, no extra network traffic.
+- **Scheduled posts** — type `thu 19:00` and the wipe post goes live by itself: once, or every day, week, 2 weeks or month. "Every month" follows the first Thursday, like Rust's forced wipe.
 - **In-game admin panel** — a dashboard with stat cards, tabs, search and sorting; create, edit, preview, pin, resend and delete announcements without leaving the game.
 - **Editor autosave** — closing the editor, a disconnect or a restart never loses a half-written post.
 - **Live preview** — see the exact popup your players will get before you hit publish.
@@ -71,6 +72,7 @@ oxide.grant user <SteamID> newsbroadcaster.admin
 | `news.poll "Title" "Text" "A\|B\|C" [Type]` | Post an announcement with a poll |
 | `news.list` | List posts with index, id, reads and likes |
 | `news.publish <index\|id>` | Publish a draft |
+| `news.schedule <index\|id> <time> [daily\|weekly\|2weeks\|monthly]` | Publish a draft at a set time (`off` stops it) |
 | `news.delete <index\|id>` | Delete a post |
 | `news.resend <index\|id>` | Re-notify online players |
 | `news.trigger <SteamID/Name> [index]` | Show a popup to one player |
@@ -143,7 +145,7 @@ A reward that includes RP or currency isn't paid while its plugin is missing, in
 `OnNewsBroadcast(Dictionary<string, object> ann)`, `OnNewsEdited(...)`, `OnNewsDeleted(...)`, `OnNewsRead(BasePlayer, ...)`, `OnNewsLiked(BasePlayer, ..., bool added)`, `OnNewsPollVote(BasePlayer, ..., int option)`, `OnNewsPollClosed(...)`.
 Methods: `API_PostNews(title, text, type, imageUrl, author)`, `API_CreateNews(options)`, `API_DeleteNews(id)`, `API_GetNews(id)`, `API_GetNewsList()`, `API_GetUnreadCount(player)`, `API_ShowNews(player, id)`. Details in `PLUGIN_DOCS.md`.
 
-Payload: `id`, `title`, `author`, `type`, `timestamp`, `date`, `text`, `imageUrl`, `likes`, `pinned`, `pollOptions`, `pollVotes`, `pollResults`, `draft`, `group`, `expiresAt`, `pollEndsAt`, `countdownTo`.
+Payload: `id`, `title`, `author`, `type`, `timestamp`, `date`, `text`, `imageUrl`, `likes`, `pinned`, `pollOptions`, `pollVotes`, `pollResults`, `draft`, `publishAt`, `repeat`, `group`, `expiresAt`, `pollEndsAt`, `countdownTo`.
 
 ---
 
@@ -159,10 +161,12 @@ Open an issue, leave a review, or DM me on Discord — happy to fix bugs and con
 
 ---
 
-## Release notes — 1.0.1
+## Release notes — 1.1.0
 
-Fixes and small improvements. Replace the plugin file; your config, data and language files stay as they are. See `CHANGELOG.md` for the full list. Highlights:
+Scheduled posts, smoother menus and many fixes. Replace the plugin file; your config, data and language files stay as they are. See `CHANGELOG.md` for the full list. Highlights:
 
+- **Scheduled posts:** type a time (`19:00`, `thu 19:00`, `2d 4h` or a date) and the post goes live by itself, once or every day, week, 2 weeks or month
+- `news.schedule` for the console, `publishAt` and `repeat` for other plugins
 - The ✕ in the editor keeps your post as unsaved, and an unsaved post becomes a draft when you start another one
 - Smoother menus: a click redraws only what it changed, not the whole screen
 - New-post toasts show above an open menu instead of behind it

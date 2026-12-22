@@ -287,7 +287,7 @@ footer b { font-family: var(--f-display); color: var(--ink); text-transform: upp
 <body>
 <header class="top">
   <div class="wrap">
-    <a class="brand" href="#top"><img src="favicon.svg" width="30" height="30" alt=""><b>NewsBroadcaster</b><span class="ver">1.0.1</span></a>
+    <a class="brand" href="#top"><img src="favicon.svg" width="30" height="30" alt=""><b>NewsBroadcaster</b><span class="ver">1.1.0</span></a>
     <nav class="nav" aria-label="Sections">
       <a href="#features">Features</a>
       <a href="#screens">Screens</a>
@@ -312,7 +312,7 @@ footer b { font-family: var(--f-display); color: var(--ink); text-transform: upp
           <a class="btn btn-primary" href="#screens">See every screen</a>
           <a class="btn btn-ghost" href="#install">Install in 3 steps</a>
         </div>
-        <p class="meta"><span>Version 1.0.1</span><span>by DEDA</span><span>Needs Oxide (uMod)</span></p>
+        <p class="meta"><span>Version 1.1.0</span><span>by DEDA</span><span>Needs Oxide (uMod)</span></p>
       </div>
 
       <div class="stage">
@@ -340,9 +340,9 @@ footer b { font-family: var(--f-display); color: var(--ink); text-transform: upp
   <div class="facts">
     <div class="wrap">
       <div class="fact"><h3>What it needs</h3><p>Oxide (uMod). RP rewards need ServerRewards and currency rewards need Economics.</p></div>
-      <div class="fact"><h3>Light on the server</h3><p>Small screens, batched saves, a cooldown on page and search clicks, and no timer running while nothing is scheduled.</p></div>
+      <div class="fact"><h3>Light on the server</h3><p>Small screens, batched saves, a cooldown on page and search clicks, and no timer running while nothing is waiting for its time.</p></div>
       <div class="fact"><h3>Current Rust</h3><p>Built for the November 2026 Rust update and its new file storage.</p></div>
-      <div class="fact"><h3>Tested on every build</h3><p>558 automated checks, and it compiles as C# 6 and C# 7.</p></div>
+      <div class="fact"><h3>Tested on every build</h3><p>635 automated checks, and it compiles as C# 6 and C# 7.</p></div>
     </div>
   </div>
 
@@ -371,13 +371,14 @@ footer b { font-family: var(--f-display); color: var(--ink); text-transform: upp
           <h3>For admins <small>everything happens in game</small></h3>
           <ul class="flist">
             <li><b>In-game editor</b><span>Content on the left, settings on the right, a live preview, character counters and a check that warns about image links that won't show. Closing it, a disconnect or a restart keeps what you typed.</span></li>
-            <li><b>Drafts and copies</b><span>Save a post as a draft and publish it later, or copy last week's wipe post and change the date.</span></li>
+            <li><b>Scheduled posts</b><span>Type <code>thu 19:00</code> and the wipe post goes live by itself: once, or every day, week, 2 weeks or month. "Every month" follows the first Thursday, like Rust's forced wipe.</span></li>
+            <li><b>Drafts and copies</b><span>Save a post as a draft and publish it when it's ready, or start a new one from last week's.</span></li>
             <li><b>Posts for one group</b><span>Limit a post to an Oxide group such as VIP or staff. Nobody else sees it, anywhere.</span></li>
             <li><b>Auto-delete</b><span>Event posts remove themselves 1, 3, 7, 14 or 30 days after publishing.</span></li>
             <li><b>Timed polls</b><span>Close a poll after 1 hour to 7 days. The result goes to chat and Discord when it closes.</span></li>
             <li><b>Pin, resend, bulk</b><span>Keep the rules on top in a gold frame, re-notify everyone online, or pin and delete many posts at once.</span></li>
             <li><b>Discord</b><span>Type-coloured embeds with the picture, an optional role or @here ping, and poll results.</span></li>
-            <li><b>Console and API</b><span>Post, list, publish, resend and delete from RCON. Seven hooks for other plugins, and methods to post news from them.</span></li>
+            <li><b>Console and API</b><span>Post, list, publish, schedule, resend and delete from RCON. Seven hooks for other plugins, and methods to post news from them.</span></li>
           </ul>
         </div>
       </div>
@@ -460,6 +461,8 @@ footer b { font-family: var(--f-display); color: var(--ink); text-transform: upp
           <figure class="shot"><button type="button" data-full="shots/05_admin.webp"><img src="shots/thumb_05_admin.webp" width="1600" height="900" alt="News Management: five stat cards, tabs with counts, a search box, and rows with reads, likes and votes; two rows are selected."></button><figcaption><b>News Management</b><span>Stat cards, tabs, search and sorting. Reads, likes and votes on every row.</span></figcaption></figure>
           <figure class="shot"><button type="button" data-full="shots/05c_admin_filtered.webp"><img src="shots/thumb_05c_admin_filtered.webp" width="1600" height="900" alt="News Management on the PUBLISHED tab, searched for wipe and sorted by most read."></button><figcaption><b>Tabs, search and sort</b><span>Find a post by tab, text or what players read most.</span></figcaption></figure>
           <figure class="shot"><button type="button" data-full="shots/05b_admin_unsaved.webp"><img src="shots/thumb_05b_admin_unsaved.webp" width="1600" height="900" alt="News Management with an UNSAVED bar offering CONTINUE EDITING and DISCARD."></button><figcaption><b>Editor autosave</b><span>A disconnect or restart never loses a half-written post.</span></figcaption></figure>
+          <figure class="shot"><button type="button" data-full="shots/07d_editor_schedule.webp"><img src="shots/thumb_07d_editor_schedule.webp" width="1600" height="900" alt="Editor with PUBLISH AT set to thu 19:00, REPEAT set to EVERY WEEK and a SCHEDULE ANNOUNCEMENT button."></button><figcaption><b>Scheduling a post</b><span>Type a time, pick a repeat. The line below says exactly when.</span></figcaption></figure>
+          <figure class="shot"><button type="button" data-full="shots/05d_admin_scheduled.webp"><img src="shots/thumb_05d_admin_scheduled.webp" width="1600" height="900" alt="News Management with three SCHEDULED posts: a weekly wipe post, a daily restart warning and a weekend event."></button><figcaption><b>Scheduled posts</b><span>When each one goes live, and how often.</span></figcaption></figure>
           <figure class="shot"><button type="button" data-full="shots/07b_editor_new.webp"><img src="shots/thumb_07b_editor_new.webp" width="1600" height="900" alt="Editor with content on the left and settings on the right, including auto-delete and a countdown."></button><figcaption><b>Editor</b><span>Content on the left, settings on the right.</span></figcaption></figure>
           <figure class="shot"><button type="button" data-full="shots/07c_editor_poll.webp"><img src="shots/thumb_07c_editor_poll.webp" width="1600" height="900" alt="Editor with four poll options and a poll timer."></button><figcaption><b>Editor with a poll</b><span>Two to four options and a timer that closes the poll.</span></figcaption></figure>
           <figure class="shot"><button type="button" data-full="shots/07_editor.webp"><img src="shots/thumb_07_editor.webp" width="1600" height="900" alt="Editing a live post, with RE-NOTIFY PLAYERS and SAVE CHANGES."></button><figcaption><b>Editing a live post</b><span>Re-notify players, or just save the changes.</span></figcaption></figure>
@@ -564,6 +567,7 @@ oxide.usergroup add &lt;player&gt; vip</pre><button class="copy" type="button">C
               <tr><td><code>news.poll "Title" "Text" "A|B|C" [Type]</code></td><td>Post an announcement with a poll</td></tr>
               <tr><td><code>news.list</code></td><td>List posts with index, id, reads and likes</td></tr>
               <tr><td><code>news.publish &lt;index|id&gt;</code></td><td>Publish a draft</td></tr>
+              <tr><td><code>news.schedule &lt;index|id&gt; &lt;time&gt; [repeat]</code></td><td>Publish a draft at a set time, once or daily, weekly, 2weeks, monthly</td></tr>
               <tr><td><code>news.resend &lt;index|id&gt;</code></td><td>Notify everyone online again</td></tr>
               <tr><td><code>news.delete &lt;index|id&gt;</code></td><td>Delete a post</td></tr>
               <tr><td><code>news.trigger &lt;player&gt; [index]</code></td><td>Show a popup to one player</td></tr>
@@ -668,7 +672,7 @@ oxide.usergroup add &lt;player&gt; vip</pre><button class="copy" type="button">C
           <div class="scroll"><table>
             <thead><tr><th>Hook</th><th>When it fires</th></tr></thead>
             <tbody>
-              <tr><td><code>OnNewsBroadcast(ann)</code></td><td>A post goes live (console, editor or a published draft)</td></tr>
+              <tr><td><code>OnNewsBroadcast(ann)</code></td><td>A post goes live (console, editor, a published draft or a schedule)</td></tr>
               <tr><td><code>OnNewsEdited(ann)</code></td><td>A post is edited, pinned or unpinned</td></tr>
               <tr><td><code>OnNewsDeleted(ann)</code></td><td>Deleted, trimmed, or auto-deleted</td></tr>
               <tr><td><code>OnNewsRead(player, ann)</code></td><td>A player reads a post for the first time</td></tr>
@@ -682,7 +686,7 @@ oxide.usergroup add &lt;player&gt; vip</pre><button class="copy" type="button">C
             <thead><tr><th>Method</th><th>What it does</th></tr></thead>
             <tbody>
               <tr><td><code>API_PostNews(title, text, type)</code></td><td>Publishes a post and returns its id</td></tr>
-              <tr><td><code>API_CreateNews(options)</code></td><td>The same with every option: poll, group, countdown, draft...</td></tr>
+              <tr><td><code>API_CreateNews(options)</code></td><td>The same with every option: poll, group, countdown, draft, schedule...</td></tr>
               <tr><td><code>API_DeleteNews(id)</code></td><td>Deletes a post</td></tr>
               <tr><td><code>API_GetNews(id)</code> / <code>API_GetNewsList()</code></td><td>Read one post, or all published ones</td></tr>
               <tr><td><code>API_GetUnreadCount(player)</code></td><td>Unread posts a player can see</td></tr>
@@ -690,7 +694,7 @@ oxide.usergroup add &lt;player&gt; vip</pre><button class="copy" type="button">C
             </tbody>
           </table></div>
           <p class="note">Payload keys</p>
-          <div class="keys"><code>id</code><code>title</code><code>author</code><code>type</code><code>timestamp</code><code>date</code><code>text</code><code>imageUrl</code><code>likes</code><code>pinned</code><code>pollOptions</code><code>pollVotes</code><code>pollResults</code><code>draft</code><code>group</code><code>expiresAt</code><code>pollEndsAt</code><code>countdownTo</code></div>
+          <div class="keys"><code>id</code><code>title</code><code>author</code><code>type</code><code>timestamp</code><code>date</code><code>text</code><code>imageUrl</code><code>likes</code><code>pinned</code><code>pollOptions</code><code>pollVotes</code><code>pollResults</code><code>draft</code><code>publishAt</code><code>repeat</code><code>group</code><code>expiresAt</code><code>pollEndsAt</code><code>countdownTo</code></div>
         </div>
         <div class="code"><pre><span class="k">void</span> OnNewsBroadcast(Dictionary&lt;<span class="k">string</span>, <span class="k">object</span>&gt; ann)
 {
@@ -735,7 +739,8 @@ oxide.usergroup add &lt;player&gt; vip</pre><button class="copy" type="button">C
         <div><h3>How do I make a post only VIPs can see?</h3><p>Create the group with <code>oxide.group add vip</code>, add players with <code>oxide.usergroup add</code>, then pick VIP ONLY under WHO CAN SEE IT.</p></div>
         <div><h3>Can players turn the notifications off?</h3><p>Yes, with <code>/news settings</code>: the sound, the pop-ups (they get a chat line instead) and the post shown when joining.</p></div>
         <div><h3>Does it work after the November 2026 Rust update?</h3><p>Yes. It uses the new file storage that update introduced, so it compiles and loads on current servers.</p></div>
-        <div><h3>Can I schedule a post for later?</h3><p>Save it as a draft and press PUBLISH when it's time, from News Management or with <code>news.publish</code> over RCON.</p></div>
+        <div><h3>Can I schedule a post for later?</h3><p>Yes. Type a time in PUBLISH AT, such as <code>19:00</code>, <code>thu 19:00</code>, <code>2d 4h</code> or a date, and pick a REPEAT if it should come back every day, week, 2 weeks or month.</p></div>
+        <div><h3>Whose clock do scheduled posts use?</h3><p>The server's. The editor shows it and says "in 2d 4h" next to the time you typed. If the server is off at that moment, the post goes live when it starts again.</p></div>
       </div>
     </div>
   </section>
@@ -744,10 +749,19 @@ oxide.usergroup add &lt;player&gt; vip</pre><button class="copy" type="button">C
     <div class="wrap">
       <div class="head">
         <p class="eyebrow">Changelog</p>
-        <h2>What's new in 1.0.1</h2>
-        <p>Fixes and small improvements. Replace the plugin file; your config, data and language files stay as they are.</p>
+        <h2>What's new in 1.1.0</h2>
+        <p>Scheduled posts, smoother menus and many fixes. Replace the plugin file; your config, data and language files stay as they are.</p>
       </div>
       <div class="log">
+        <div>
+          <h3>Scheduled posts</h3>
+          <ul>
+            <li>Type a time in the editor and the post goes live by itself</li>
+            <li>Repeat it every day, week, 2 weeks or month; each time is a new post with its own likes and votes</li>
+            <li>News Management shows when each one goes live</li>
+            <li><code>news.schedule</code> for the console, <code>publishAt</code> and <code>repeat</code> for other plugins</li>
+          </ul>
+        </div>
         <div>
           <h3>What you typed is never lost</h3>
           <ul>
@@ -773,12 +787,19 @@ oxide.usergroup add &lt;player&gt; vip</pre><button class="copy" type="button">C
           </ul>
         </div>
         <div>
-          <h3>Text, console and other plugins</h3>
+          <h3>Formatted text</h3>
           <ul>
             <li>Posts with colours, bold or bigger lines look clean in titles, lists, toasts and on Discord</li>
+            <li>A long post with big lines scrolls to its end</li>
+            <li>Type names can be translated</li>
+          </ul>
+        </div>
+        <div>
+          <h3>Console and other plugins</h3>
+          <ul>
             <li><code>news.show</code> takes <code>""</code> for no picture and quotes inside the text</li>
             <li>Votes per option in the hook payload (<code>pollResults</code>)</li>
-            <li>Type names can be translated</li>
+            <li>A draft remembers whether to notify players and post to Discord</li>
           </ul>
         </div>
       </div>
@@ -832,7 +853,7 @@ oxide.usergroup add &lt;player&gt; vip</pre><button class="copy" type="button">C
 
 <footer>
   <div class="wrap">
-    <span><b>NewsBroadcaster</b> 1.0.1 by DEDA</span>
+    <span><b>NewsBroadcaster</b> 1.1.0 by DEDA</span>
     <span>Oxide / uMod plugin for Rust</span>
   </div>
 </footer>

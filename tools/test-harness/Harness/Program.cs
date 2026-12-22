@@ -267,6 +267,36 @@ static class Previews
             H.Save(player, outDir, "13_popup_countdown");
         }
 
+        // 14) Scheduled posts. Last, because they add rows to News Management.
+        if (H.HasConsole("news.schedule"))
+        {
+            void Write(string title, string type, string text, string time, int repeat, int expire = 0)
+            {
+                H.Console(admin, "news.admin.create");
+                H.Console(admin, "news.editor.input title " + title);
+                H.Console(admin, "news.editor.input text " + text);
+                H.Console(admin, "news.editor.settype " + type);
+                H.Console(admin, "news.editor.input publishat " + time);
+                for (int k = 0; k < repeat; k++) H.Console(admin, "news.editor.toggle repeat");
+                for (int k = 0; k < expire; k++) H.Console(admin, "news.editor.toggle expire");
+            }
+            H.CfgSet("Discord.Enabled", true);
+            H.CfgSet("Discord.WebhookUrl", "https://discord.com/api/webhooks/1/x");
+            H.Console(player, "news.close");
+            Write("Double Scrap Weekend Starts Now", "event", "Double scrap from every barrel until Sunday night. Have fun!", "sat 12:00", 0);
+            H.Console(admin, "news.editor.schedule");
+            Write("Daily Restart in 30 Minutes", "warning", "The server restarts at 06:00. Get back to your base and log out safely.", "05:30", 1, 1);
+            H.Console(admin, "news.editor.schedule");
+            Write("Wipe Day Is Here", "event", "The map is wiped and a fresh one is live. Blueprints stay.\\n\\nSee you on the beach!", "thu 19:00", 2, 2);
+            H.Console(admin, "news.editor.input image " + Sample.WipeImg);
+            H.Save(admin, outDir, "07d_editor_schedule");
+            H.Console(admin, "news.editor.schedule");
+            H.Console(admin, "news.admin.filter drafts");
+            Sim.Advance(1);
+            H.Save(admin, outDir, "05d_admin_scheduled");
+            H.CfgSet("Discord.Enabled", false);
+        }
+
         Console.WriteLine($"previews done. data writes={Sim.DataWrites} hooks={Sim.Hooks.Count} webreq={Sim.WebRequests.Count}");
         if (Sim.MissingLangKeys.Count > 0) Console.WriteLine("!! missing lang keys: " + string.Join(", ", Sim.MissingLangKeys));
     }
