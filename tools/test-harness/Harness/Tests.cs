@@ -38,7 +38,9 @@ static class Tests
 
     static int HooksNamed(string n) => Sim.Hooks.Count(h => h.Key == n);
     static bool UiOpen(BasePlayer p) => H.HasElement(p, "NewsBroadcasterUI");
-    static bool ToastOpen(BasePlayer p) => H.Live(p).Any(e => (string)e["parent"] == "Hud" && ((string)e["name"]).StartsWith("NewsNotificationUI."));
+    // The toast's root sits on the HUD, or on the overlay while the player has a menu open (the menu would hide it otherwise).
+    static List<JObject> Toasts(BasePlayer p) => H.Live(p).Where(e => Sim.RootLayers.Contains((string)e["parent"]) && ((string)e["name"]).StartsWith("NewsNotificationUI.")).ToList();
+    static bool ToastOpen(BasePlayer p) => Toasts(p).Count > 0;
     static string LastChat(BasePlayer p) => H.ChatOf(p).LastOrDefault() ?? "";
     static List<string> CuiWarnings() => Sim.Clients.Values.SelectMany(c => c.Warnings).ToList();
     static object Ann0 => H.Ann(0);
@@ -671,10 +673,10 @@ static class Tests
 
         // toast fade-out + replacement
         Post("Anim C", "c");
-        var toast1 = H.Live(player).First(e => (string)e["parent"] == "Hud" && ((string)e["name"]).StartsWith("NewsNotificationUI."));
+        var toast1 = Toasts(player).First();
         Check(H.Live(player).Where(e => ((string)e["name"]).StartsWith((string)toast1["name"])).All(e => (float?)e["fadeOut"] == 0.35f), "toast elements fade out");
         Post("Anim D", "d");
-        var toasts = H.Live(player).Where(e => (string)e["parent"] == "Hud" && ((string)e["name"]).StartsWith("NewsNotificationUI.")).ToList();
+        var toasts = Toasts(player);
         Check(toasts.Count == 1 && (string)toasts[0]["name"] != (string)toast1["name"], "new toast replaces the old one under a new name");
 
         // countdown on broadcast popups
@@ -1040,7 +1042,7 @@ static class Tests
         H.Console(admin, "news.admin.page 3");
         Check(Sim.Ui(admin).AddCalls == draws + 1, "News Management: four clicks together, one redraw now");
         Sim.Advance(0.5);
-        Check(Sim.Ui(admin).AddCalls == draws + 2 && H.Texts(admin).Contains("OLDEST FIRST") && H.Texts(admin).Any(t => t.StartsWith("1 POSTS")), "...and one with all of them applied");
+        Check(Sim.Ui(admin).AddCalls == draws + 2 && H.Texts(admin).Contains("OLDEST FIRST") && H.Texts(admin).Any(t => t.StartsWith("1 POST  /")), "...and one with all of them applied");
         H.Console(admin, "news.admin.page 0");
         H.Call("OnPlayerDisconnected", admin, "bye");
         Check(!((Dictionary<ulong, Oxide.Plugins.Timer>)H.Get("redrawTimers")).ContainsKey(admin.userID) && !((Dictionary<ulong, float>)H.Get("redrawCooldowns")).ContainsKey(admin.userID), "a waiting redraw goes with the player");
@@ -1175,7 +1177,7 @@ static class Tests
         // ---------------------------------------------------------------
         Section("Notification position");
         Fresh();
-        Func<JToken> toastRect = () => H.Live(player).First(e => (string)e["parent"] == "Hud" && ((string)e["name"]).StartsWith("NewsNotificationUI."))["components"].First(cc => (string)cc["type"] == "RectTransform");
+        Func<JToken> toastRect = () => Toasts(player).First()["components"].First(cc => (string)cc["type"] == "RectTransform");
         H.CfgSet("Notification.Position", "BottomCenter");
         H.CfgSet("Notification.OffsetY", 12f);
         Post("Toast here", "x");
@@ -1359,7 +1361,7 @@ static class Tests
         Check(H.Texts(admin).Contains("PUBLISHED") && H.Texts(admin).Contains("1 PINNED") && H.Texts(admin).Contains("1.3 PER POST") && H.Texts(admin).Contains("60% OF READS"), "stat cards: published, pinned, reads per post, like rate");
         Check(RowTitles().SequenceEqual(new[] { "BETA PATCH NOTES", "EPSILON DRAFT", "DELTA POLL", "GAMMA RULES", "ALPHA WIPE NEWS" }), "default order: pinned first, then newest");
         Nav(admin, "news.admin.filter drafts");
-        Check(RowTitles().SequenceEqual(new[] { "EPSILON DRAFT" }) && H.Texts(admin).Any(t => t.StartsWith("1 POSTS")), "DRAFTS tab");
+        Check(RowTitles().SequenceEqual(new[] { "EPSILON DRAFT" }) && H.Texts(admin).Any(t => t.StartsWith("1 POST  /")), "DRAFTS tab");
         Nav(admin, "news.admin.filter polls");
         Check(RowTitles().SequenceEqual(new[] { "DELTA POLL" }), "POLLS tab");
         Nav(admin, "news.admin.filter pinned");
@@ -1744,6 +1746,291 @@ static class Tests
         Check(Oxide.Core.Libraries.Permission.Lookups == permissionChecks, "a player who respawns with nothing new costs no permission lookup");
 
         // ---------------------------------------------------------------
+        Section("Console text: empty quotes, quotes inside the text, line breaks");
+        Fresh();
+        Func<object, string> textOf = a => (string)H.AGet(a, "Text"), typeOf = a => H.AGet(a, "Type").ToString();
+        H.Console(null, "news.show \"Tonight\" \"\" \"Big server update\"");
+        Check(textOf(Ann0) == "Big server update" && typeOf(Ann0) == "Info" && (string)H.AGet(Ann0, "ImageUrl") == "", "news.show with \"\" for no picture keeps the whole text (its last word is not a type)");
+        H.Console(null, "news.show \"Tonight\" \"\" \"Big server update\" Event");
+        Check(textOf(Ann0) == "Big server update" && typeOf(Ann0) == "Event", "...and still takes the type behind it");
+        H.Console(null, "news.poll \"Map?\" \"\" \"Small map|Big map\"");
+        Check(((List<string>)H.AGet(Ann0, "PollOptions")).SequenceEqual(new[] { "Small map", "Big map" }), "news.poll takes an empty text");
+        H.Console(null, "news.show \"Quotes\" \"-\" \"Join the \\\"big\\\" event\"");
+        Check(textOf(Ann0) == "Join the \"big\" event" && typeOf(Ann0) == "Info", "\\\" inside the text is a quote");
+        H.Console(null, "news.show \"Quotes\" \"-\" \"Join the \"big\" event\"");
+        Check(textOf(Ann0) == "Join the big event" && typeOf(Ann0) == "Info", "forgotten backslashes: no word is lost and the last one is not taken for a type");
+        H.Console(null, "news.show \"Rcon\" \"-\" \"Line one\nLine two\" Alert");
+        Check(textOf(Ann0) == "Line one\nLine two" && typeOf(Ann0) == "Alert", "a real line break inside the quotes (RCON tools send those)");
+        int beforeEmpty = H.Announcements.Count;
+        H.Console(null, "news.show \"\" \"-\" \"No title\"");
+        bool usageShown = Sim.ConsoleReplies.Last().StartsWith("Usage: news.show");
+        H.Console(null, "news.poll \" \" \"x\" \"A|B\"");
+        Check(usageShown && Sim.ConsoleReplies.Last().StartsWith("Usage: news.poll") && H.Announcements.Count == beforeEmpty, "an empty title is refused, like in the editor and the API");
+
+        // ---------------------------------------------------------------
+        Section("Toast while a menu is open");
+        Fresh();
+        Post("Older");
+        H.Console(player, "news.close.notif"); H.Console(admin, "news.close.notif");
+        H.Chat(player, "news");
+        Post("Breaking");
+        string breaking = H.Id(H.AnnByTitle("Breaking"));
+        Check((string)Toasts(player).Single()["parent"] == "Overlay" && (string)Toasts(admin).Single()["parent"] == "Hud", "with the menu open the toast goes on top of it, for everyone else it stays on the HUD");
+        var overMenu = Toasts(player).Single()["components"].First(cc => (string)cc["type"] == "RectTransform");
+        Check(float.Parse(((string)overMenu["anchormin"]).Split(' ')[1], System.Globalization.CultureInfo.InvariantCulture) >= 0.9f, "...above the archive panel, so it covers none of its buttons");
+        H.Console(player, $"news.view {breaking}");
+        Check(H.Texts(player).Contains("BREAKING") && !ToastOpen(player), "...and clicking it opens the post");
+        H.Console(player, "news.close");
+        Post("Later");
+        Check((string)Toasts(player).Single()["parent"] == "Hud", "menu closed: the next toast is back on the HUD");
+        H.Chat(player, "news");
+        Check(!ToastOpen(player) && H.Texts(player).Contains("LATER"), "opening the menu takes the toast away (it would only be a smudge behind it)");
+
+        // ---------------------------------------------------------------
+        Section("Polls that close or open again while players look at them");
+        Fresh();
+        H.CfgSet("Discord.Enabled", true);
+        H.CfgSet("Discord.WebhookUrl", "https://discord.com/api/webhooks/1/x");
+        H.Call("API_CreateNews", new Dictionary<string, object> { ["title"] = "Which map", ["pollOptions"] = new[] { "Small", "Big" }, ["pollHours"] = 6 });
+        var watched = Ann0;
+        string watchedId = H.Id(watched);
+        Func<int> resultLines = () => H.ChatOf(player).Count(m => m.StartsWith("Poll closed"));
+        Func<int> resultPosts = () => Sim.WebRequests.Count(w => w.Body.Contains("POLL RESULTS"));
+        Func<bool> canClick = () => H.Commands(player).Any(cmd => cmd.StartsWith("news.vote"));
+        H.Console(player, "news.close.notif");
+        H.Console(player, $"news.view {watchedId}");
+        H.ASet(watched, "PollEndsAt", DateTime.UtcNow.Ticks - 1);
+        H.Call("ScheduleNextCheck");   // the test moved the time by hand
+        int drawsBefore = Sim.Ui(player).AddCalls;
+        Sim.Advance(2);
+        Check(H.Texts(player).Contains("VOTING CLOSED") && !canClick() && Sim.Ui(player).AddCalls == drawsBefore + 1, "a poll that closes is redrawn for players who have it open (only the poll)");
+        H.Console(admin, $"news.admin.edit {watchedId}");
+        H.Console(admin, "news.editor.toggle pollclosed");
+        H.Console(admin, "news.editor.save");
+        Sim.Advance(5);
+        Check(!(bool)H.AGet(watched, "PollClosed") && Math.Abs((long)H.AGet(watched, "PollEndsAt") - (DateTime.UtcNow.Ticks + 6 * TimeSpan.TicksPerHour)) < TimeSpan.TicksPerMinute, "opening a poll again after its timer ran out starts the timer again");
+        Check(resultLines() == 1 && resultPosts() == 1, "...instead of closing it at once and announcing the result a second time");
+        H.Console(player, $"news.view {watchedId}");
+        Check(canClick(), "...and players can vote again");
+        H.ASet(watched, "PollClosed", true);
+        H.Console(player, $"news.vote {watchedId} 1");
+        Check(H.Texts(player).Contains("VOTING CLOSED") && !canClick() && ((Dictionary<ulong, int>)H.AGet(watched, "PollVotes")).Count == 0, "a click on a poll that closed meanwhile shows that it is closed");
+        H.ASet(watched, "PollClosed", false);
+        long pollEnd = (long)H.AGet(watched, "PollEndsAt");
+        for (int i = 0; i < 2; i++)
+        {
+            H.Console(admin, $"news.admin.edit {watchedId}");
+            H.Console(admin, "news.editor.toggle pollclosed");
+            H.Console(admin, "news.editor.save");
+        }
+        Check(!(bool)H.AGet(watched, "PollClosed") && (long)H.AGet(watched, "PollEndsAt") == pollEnd, "closed by hand and opened again before its time: it keeps its end");
+        H.Console(admin, $"news.admin.edit {watchedId}");
+        H.ASet(watched, "PollEndsAt", DateTime.UtcNow.Ticks - 1);
+        H.Call("ScheduleNextCheck");
+        Sim.Advance(2);
+        int announcedOnce = resultLines();
+        H.Console(admin, "news.editor.input text A typo fixed");
+        H.Console(admin, "news.editor.save");
+        Sim.Advance(5);
+        Check((bool)H.AGet(watched, "PollClosed") && resultLines() == announcedOnce && textOf(watched) == "A typo fixed", "a poll that runs out while an admin edits its text stays closed when they save, with one result");
+
+        // ---------------------------------------------------------------
+        Section("Lists with a post that is gone");
+        Fresh();
+        Post("Stays"); Post("Goes");
+        H.Console(player, "news.close.notif");
+        H.Chat(player, "news");
+        string goneId = H.Id(H.AnnByTitle("Goes")), staysId = H.Id(H.AnnByTitle("Stays"));
+        H.Console(null, "news.delete " + goneId);
+        Nav(player, $"news.view {goneId} archive");
+        Check(H.HasElement(player, "NewsBroadcasterUI.List") && H.Texts(player).Contains("STAYS") && !H.Texts(player).Contains("GOES"), "clicking a deleted post in the archive redraws the list without it");
+        Nav(player, $"news.view {staysId} archive");
+        Nav(player, $"news.view {goneId}");
+        Check(H.HasElement(player, "NewsBroadcasterUI.Main"), "an old toast does not take readers away from the post they have open");
+        Nav(player, $"news.view {goneId} archive");
+        Check(H.HasElement(player, "NewsBroadcasterUI.List"), "...but prev / next to a deleted post goes to the archive");
+        bool everyRowRefreshed = true;
+        foreach (string action in new[] { "edit", "copy", "togglepin", "resend", "toggleselect", "delconfirm" })
+        {
+            Post("Gone " + action);
+            string rowId = H.Id(Ann0);
+            H.Chat(admin, "news", "admin");
+            H.Console(null, "news.delete " + rowId);
+            bool wasShown = H.Texts(admin).Contains("GONE " + action.ToUpper());
+            Nav(admin, $"news.admin.{action} {rowId} 0");
+            everyRowRefreshed &= wasShown && H.HasElement(admin, "NewsBroadcasterUI.Admin") && !H.Texts(admin).Contains("GONE " + action.ToUpper());
+        }
+        Check(everyRowRefreshed, "News Management: every button on a row that is gone redraws the list");
+
+        // ---------------------------------------------------------------
+        Section("Formatted text: colour, bold, italic, size");
+        Fresh();
+        H.CfgSet("Discord.Enabled", true);
+        H.CfgSet("Discord.WebhookUrl", "https://discord.com/api/webhooks/1/x");
+        // The game shows all tags of a text as typed when one of them is not closed or not in lower case.
+        static bool TagsWork(string text)
+        {
+            var open = new Stack<string>();
+            foreach (System.Text.RegularExpressions.Match tag in System.Text.RegularExpressions.Regex.Matches(text ?? "", @"<(/?)(color|b|i|size)(=[^>]*)?>", System.Text.RegularExpressions.RegexOptions.IgnoreCase))
+            {
+                string tagName = tag.Groups[2].Value;
+                if (tagName != tagName.ToLowerInvariant()) return false;
+                if (tag.Groups[1].Value == "") open.Push(tagName);
+                else if (open.Count == 0 || open.Pop() != tagName) return false;
+            }
+            return open.Count == 0;
+        }
+        H.Console(null, "news.show \"<color=#ff5555>Wipe</color> day\" \"-\" \"<size=22><color=#ffcc00>Rules changed</color></size>\\n<b>Group limit</b> is now <color=#55ff55>four players</color> and alliances count towards it, see the full list on our Discord server\" Event");
+        var fancy = Ann0;
+        var fancyEmbed = JObject.Parse(Sim.WebRequests.Last().Body)["embeds"][0];
+        Check((string)fancyEmbed["title"] == "Wipe day" && ((string)fancyEmbed["description"]).StartsWith("Rules changed\nGroup limit is now four players and"), "Discord gets title and text without the tags");
+        Check(H.Texts(player).Contains("Wipe day") && H.Texts(player).All(TagsWork), "the toast shows a plain title");
+        H.Chat(player, "news");
+        Check(H.Texts(player).Contains("WIPE DAY") && H.Texts(player).Any(t => t.Contains("Rules changed Group limit is now four players and")) && H.Texts(player).All(TagsWork), "an archive row shows plain text, never half a tag");
+        H.Chat(admin, "news", "admin");
+        Check(H.Texts(admin).Contains("WIPE DAY") && H.Texts(admin).All(TagsWork), "...and so does News Management");
+        H.Console(player, $"news.view {H.Id(fancy)}");
+        Check(H.Texts(player).Contains("WIPE DAY") && H.Texts(player).Any(t => t.Contains("<color=#55ff55>four players</color>")) && H.Texts(player).All(TagsWork), "the pop-up keeps the formatting of the text");
+        Check((string)H.AGet(fancy, "Title") == "<color=#ff5555>Wipe</color> day", "what the admin typed is stored as it is");
+        H.Call("API_CreateNews", new Dictionary<string, object> { ["title"] = "<b>Colour</b>", ["pollOptions"] = new[] { "<color=red>Red</color>", "Blue" } });
+        string newPollPost = Sim.WebRequests.Last().Body;
+        ((Dictionary<ulong, int>)H.AGet(Ann0, "PollVotes"))[5] = 0;
+        H.Call("AnnouncePollResults", Ann0);
+        Check(newPollPost.Contains("• Red") && !newPollPost.Contains("<") && Sim.WebRequests.Last().Body.Contains("**Red  -  100% (1)**") && !Sim.WebRequests.Last().Body.Contains("<"), "poll options and results on Discord have no tags either");
+        // A text with bigger lines needs a taller scroll area, or its end can't be reached.
+        H.Console(null, "news.show \"Headings\" \"-\" \"" + string.Join("\\n", Enumerable.Range(1, 14).Select(i => $"<size=26>Heading {i}</size>\\nA line of normal text under heading {i}.")) + "\"");
+        H.Console(player, $"news.view {H.Id(Ann0)}");
+        var headingScroll = H.Live(player).First(e => (string)e["name"] == "NewsBroadcasterUI.Main.Body")["components"].First(cc => (string)cc["type"] == "UnityEngine.UI.ScrollView");
+        double scrollHeight = (0.71 - 0.135) * 468 - double.Parse(((string)headingScroll["contentTransform"]["offsetmin"]).Split(' ')[1], System.Globalization.CultureInfo.InvariantCulture);
+        Check(scrollHeight >= 14 * (26 + 15) * 1.2, $"a long text with size=26 headings can be scrolled to its end ({scrollHeight:0} units)");
+        Check((float)H.Call("BodyHeight", "one\ntwo\nthree", 104) == 54f && (float)H.Call("BodyHeight", "", 104) == 18f, "plain texts keep the height they had");
+        Check((float)H.Call("BodyHeight", "<color=#ffffff>" + new string('x', 100) + "</color>", 104) == 18f, "tags don't count as characters");
+        Check((float)H.Call("BodyHeight", "<size=30>big\nstill big</size>\nnormal", 104) == 36f + 36f + 18f, "a size that spans lines counts for each of them");
+        Check((float)H.Call("BodyHeight", "<size=0>a</size> <size=99999999999>b</size> <size=5000>c</size>", 52) <= 1000f, "silly sizes don't break it");
+
+        // ---------------------------------------------------------------
+        Section("Editor: what was typed is never lost");
+        Fresh();
+        Func<List<string>> fields = () => H.Live(admin).SelectMany(e => e["components"].Children<JObject>()).Where(c => (string)c["type"] == "UnityEngine.UI.InputField").Select(c => (string)c["text"]).ToList();
+        H.Console(admin, "news.admin");
+        H.Console(admin, "news.admin.create");
+        H.Console(admin, "news.editor.input title Long wipe post");
+        H.Console(admin, "news.editor.input text An hour of typing");
+        H.Console(admin, "news.editor.toggle pin");
+        Check(H.Commands(admin).Count(cmd => cmd == "news.editor.close") == 1 && H.Commands(admin).Count(cmd => cmd == "news.editor.cancel") == 1, "the ✕ and CANCEL are two different things");
+        H.Console(admin, "news.editor.close");
+        Check(H.HasElement(admin, "NewsBroadcasterUI.Admin") && H.Texts(admin).Contains("UNSAVED"), "the ✕ closes the editor and keeps the post as unsaved");
+        H.Console(admin, "news.admin.create");
+        H.Console(admin, "news.editor.close");
+        Check(H.Texts(admin).Contains("UNSAVED") && H.Announcements.Count == 0, "an untouched editor changes nothing about it");
+        H.Console(admin, "news.admin.create");
+        H.Console(admin, "news.editor.input title Another post");
+        var kept = H.AnnByTitle("Long wipe post");
+        Check(kept != null && (bool)H.AGet(kept, "Draft") && (bool)H.AGet(kept, "Pinned") && textOf(kept) == "An hour of typing", "writing another post turns the unsaved one into a draft");
+        Check(H.ChatOf(admin).Count(m => m == "Your unsaved post \"Long wipe post\" is now a draft in News Management.") == 1 && HooksNamed("OnNewsBroadcast") == 0, "...and says so, without publishing anything");
+        H.Console(admin, "news.editor.input text More");
+        Check(H.Announcements.Count == 1, "...once");
+        H.Console(admin, "news.editor.cancel");
+        Check(!H.Texts(admin).Contains("UNSAVED"), "CANCEL still throws the post away");
+
+        Post("Rules", "Old rules");
+        var rules = H.AnnByTitle("Rules");
+        H.Console(admin, $"news.admin.edit {H.Id(rules)}");
+        H.Console(admin, "news.editor.toggle notify");
+        H.Console(admin, "news.editor.close");
+        H.Console(admin, "news.admin.create");
+        H.Console(admin, "news.editor.input title Something else");
+        Check(H.Announcements.Cast<object>().Count(a => (string)H.AGet(a, "Title") == "Rules") == 1, "an unsaved edit without a new text leaves no copy behind");
+        H.Console(admin, "news.editor.cancel");
+
+        H.Console(admin, $"news.admin.edit {H.Id(rules)}");
+        H.Console(admin, "news.editor.input text Forty lines of new rules");
+        H.Console(null, "news.delete " + H.Id(rules));
+        H.Console(admin, "news.editor.save");
+        Check(LastChat(admin).StartsWith("The announcement you were editing was removed meanwhile") && H.Texts(admin).Contains("CREATE NEW ANNOUNCEMENT") && fields().Contains("Forty lines of new rules"), "saving an edit of a post that was deleted meanwhile keeps the text, as a new post");
+        H.Console(admin, "news.editor.save");
+        Check(H.AnnByTitle("Rules") != null && textOf(H.AnnByTitle("Rules")) == "Forty lines of new rules" && H.Id(H.AnnByTitle("Rules")) != H.Id(rules), "...which can be published");
+
+        for (int i = 1; i <= 12; i++) Post("Listed " + i);
+        H.Chat(admin, "news", "admin");
+        Nav(admin, "news.admin.page 2");
+        H.Console(admin, $"news.admin.edit {H.Id(H.AnnByTitle("Listed 1"))}");
+        H.Console(admin, "news.editor.input text Edited");
+        H.Console(admin, "news.editor.save");
+        bool samePage = H.Texts(admin).Any(t => t.Contains("PAGE 3 / 3"));
+        H.Console(admin, $"news.admin.edit {H.Id(H.AnnByTitle("Listed 1"))}");
+        H.Console(admin, "news.editor.cancel");
+        samePage &= H.Texts(admin).Any(t => t.Contains("PAGE 3 / 3"));
+        H.Console(admin, "news.admin.themes");
+        Check(samePage && H.Commands(admin).Contains("news.admin.page 2"), "after an edit, CANCEL or the themes the list is on the page it was on");
+        H.Console(admin, "news.admin.create");
+        H.Console(admin, "news.editor.input title Brand new");
+        H.Console(admin, "news.editor.save");
+        Check(H.Texts(admin).Any(t => t.Contains("PAGE 1 / 3")), "...and a new post shows page 1, where it is");
+
+        // ---------------------------------------------------------------
+        Section("Details: silent drafts, removed links, counters, type names, rewards");
+        Fresh();
+        H.Call("API_CreateNews", new Dictionary<string, object> { ["title"] = "Secret plan", ["draft"] = true });
+        string secret = H.Id(Ann0);
+        H.Console(null, "news.resend 0");
+        Check(Sim.ConsoleReplies.Last().StartsWith("That announcement is a draft"), "news.resend on a draft says why nobody was notified");
+        H.Console(admin, $"news.admin.togglepin {secret} 0");
+        H.Console(admin, $"news.admin.toggleselect {secret} 0");
+        H.Console(admin, "news.admin.bulkpin 0 0");
+        H.Console(admin, $"news.admin.del {secret} 0");
+        Check(H.Announcements.Count == 0 && !Sim.Hooks.Any(h => h.Key.StartsWith("OnNews")), "pinning or deleting a draft fires no hook: other plugins never hear of it");
+
+        H.Console(admin, "news.admin.create");
+        H.Console(admin, "news.editor.input title Join us");
+        H.Console(admin, "news.editor.input text Join our Discord: https://discord.gg/abc");
+        Check(H.Texts(admin).Contains("LINKS WERE REMOVED (StripLinksFromBody)") && !CuiWarnings().Any(), "the editor says when a link was taken out of the text");
+        H.Console(admin, "news.editor.input text Join our Discord: abc");
+        Check(H.Texts(admin).Contains("21 CHARACTERS"), "...and counts characters again when there is none");
+        H.Console(admin, "news.editor.cancel");
+        H.Console(null, "news.show \"Link\" \"-\" \"See https://example.com now\"");
+        Check(Sim.ConsoleReplies.Last().StartsWith("Links were removed from the text"), "news.show says so too");
+        H.CfgSet("General.StripLinksFromBody", false);
+        H.Console(null, "news.show \"Link\" \"-\" \"See https://example.com now\"");
+        Check(Sim.ConsoleReplies.Last() == "News broadcasted!", "...but not when links are kept");
+
+        Fresh();
+        H.Console(null, "news.poll \"First poll\" \"x\" \"Yes|No\" Event");
+        H.Console(player, $"news.view {H.Id(Ann0)}");
+        H.Console(player, $"news.vote {H.Id(Ann0)} 1");
+        Check(H.Texts(player).Any(t => t.EndsWith("   1 VOTE")), "one vote is \"1 VOTE\"");
+        var pollData = (Dictionary<string, object>)H.Call("API_GetNews", H.Id(Ann0));
+        Check(((int[])pollData["pollResults"]).SequenceEqual(new[] { 0, 1 }) && !(bool)pollData["draft"], "the payload has the votes per option, so a plugin can act on the winner");
+        Post("No poll");
+        Check(((int[])((Dictionary<string, object>)H.Call("API_GetNews", H.Id(Ann0)))["pollResults"]).Length == 0, "...and an empty list for a post without a poll");
+
+        Oxide.Core.Libraries.Lang.Instance.RegisterMessages(new Dictionary<string, string> { ["TypeEvent"] = "VERANSTALTUNG", ["TypeInfo"] = "HINWEIS" }, null, "de");
+        Oxide.Core.Libraries.Lang.UserLanguages[player.UserIDString] = "de";
+        H.Chat(player, "news");
+        Check(H.Texts(player).Count(t => t.Contains("VERANSTALTUNG")) == 2 && H.Texts(player).Contains("HINWEIS") && H.Commands(player).Contains("news.filter event") && !H.Texts(player).Any(t => t == "EVENT"), "type names can be translated (archive rows and chips)");
+        H.Console(player, $"news.view {H.Id(H.AnnByTitle("First poll"))}");
+        Check(H.Texts(player).Contains("VERANSTALTUNG"), "...and in the pop-up");
+        Oxide.Core.Libraries.Lang.UserLanguages.Remove(player.UserIDString);
+
+        H.CfgSet("Rewards.EnableReadReward", true);
+        player.deadFlag = true;
+        Post("Read while dead");
+        H.Console(player, $"news.view {H.Id(Ann0)}");
+        Sim.Advance(6);
+        Check(player.inventory.given.Count == 0 && player.dropped.Count == 0 && Set(Ann0, "ReadRewardedPlayers").Count == 0, "a dead player gets no items (they would be gone on respawn)");
+        player.deadFlag = false;
+        H.Console(player, $"news.view {H.Id(Ann0)}");
+        Sim.Advance(6);
+        Check(player.inventory.given.Count == 1 && Set(Ann0, "ReadRewardedPlayers").Count == 1, "...and is paid when reading it alive");
+
+        Fresh();
+        H.CfgSet("General.MaxStoredAnnouncements", 200);
+        for (int i = 1; i <= 120; i++) H.Call("API_CreateNews", new Dictionary<string, object> { ["title"] = "Post " + i, ["notify"] = false });
+        H.Console(player, $"news.view {H.Id(H.Ann(110))}");
+        var bigCounter = H.Live(player).SelectMany(e => e["components"].Children<JObject>()).First(cc => (string)cc["text"] == "111/120");
+        Check((int)bigCounter["fontSize"] == 8, "the counter between the arrows stays on one line with 100 posts and more");
+
+        // ---------------------------------------------------------------
         Section("In-game test helper (tools/ingame-test/NewsBroadcasterTest.cs)");
         Fresh();
         var helper = new Oxide.Plugins.NewsBroadcasterTest();
@@ -1775,7 +2062,7 @@ static class Tests
         Check(nbtest(player, "nbtest.seed").Contains("admins only") && H.Announcements.Count == 0, "a normal player can't use it");
 
         Check(nbtest(admin, "nbtest.seed notify").Contains("12 of 12") && H.Announcements.Count == 12 && ToastOpen(player), "nbtest.seed makes 12 posts and announces the last one");
-        Check(nbtest(admin, "nbtest.junk").Contains("9 of 9"), "nbtest.junk makes 9 awkward posts");
+        Check(nbtest(admin, "nbtest.junk").Contains("10 of 10"), "nbtest.junk makes 10 awkward posts");
         var longReply = System.Text.RegularExpressions.Regex.Match(nbtest(admin, "nbtest.long 20000"), @"(\d+) characters stored");
         Check(longReply.Success && int.Parse(longReply.Groups[1].Value) <= 12000 && int.Parse(longReply.Groups[1].Value) > 11000, "nbtest.long: a 20000-character text is cut to at most 12000 (" + longReply.Value + ")");
         nbtest(admin, "nbtest.group");
@@ -1803,7 +2090,7 @@ static class Tests
         int beforeFlood = H.Announcements.Count;
         nbtest(admin, "nbtest.flood 3 1");
         Sim.Advance(5);
-        Check(H.Announcements.Count == beforeFlood + 3 && player.net != null && H.Live(player).Count(e => (string)e["parent"] == "Hud") <= 1, "nbtest.flood sends its posts on a timer, toasts replace each other");
+        Check(H.Announcements.Count == beforeFlood + 3 && player.net != null && Toasts(player).Count <= 1, "nbtest.flood sends its posts on a timer, toasts replace each other");
         Check(nbtest(admin, "nbtest.clear").Contains("test posts deleted") && H.Announcements.Count == 0, "nbtest.clear deletes every test post (drafts included)");
         foreach (var unknownCommand in new[] { "nbtest.show nobody", "nbtest.unread nobody", "nbtest.show Survivor not-an-id", "nbtest.long -5", "nbtest.countdown -1", "nbtest.flood 999 0", "nbtest.poll -3" })
             nbtest(admin, unknownCommand);

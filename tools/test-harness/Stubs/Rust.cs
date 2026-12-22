@@ -132,6 +132,7 @@ public class BasePlayer : BaseCombatEntity
     public PlayerInventory inventory;
     public bool isAdminFlag;
     public bool connectedFlag = true;
+    public bool deadFlag;
     public List<Item> dropped = new List<Item>();   // harness: what GiveItem had to drop
 
     public BasePlayer() { inventory = new PlayerInventory { owner = this }; }
@@ -140,8 +141,8 @@ public class BasePlayer : BaseCombatEntity
     public bool IsAdmin => isAdminFlag;
     public bool IsConnected => connectedFlag;
     public bool IsSleeping() => false;
-    public bool IsDead() => false;
-    public bool IsAlive() => true;
+    public bool IsDead() => deadFlag;
+    public bool IsAlive() => !deadFlag;
 
     public void ChatMessage(string msg) => Sim.Chat(this, msg);
 

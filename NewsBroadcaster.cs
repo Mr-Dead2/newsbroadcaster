@@ -13,7 +13,7 @@ using Pool = Facepunch.Pool;
 
 namespace Oxide.Plugins
 {
-    [Info("NewsBroadcaster", "DEDA", "1.0.0")]
+    [Info("NewsBroadcaster", "DEDA", "1.0.1")]
     [Description("In-game news announcements with notifications, archive, polls, likes, rewards and Discord webhooks")]
     public class NewsBroadcaster : RustPlugin
     {
@@ -40,11 +40,13 @@ namespace Oxide.Plugins
         private const string PermAdmin = "newsbroadcaster.admin";
         private const string PermView = "newsbroadcaster.view";
 
-        private static readonly Regex CommandSplitRegex = new Regex(@"[\""].+?[\""]|[^ ]+", RegexOptions.Compiled);
+        private static readonly Regex CommandSplitRegex = new Regex(@"""((?:\\""|[^""])*)""|[^ ]+", RegexOptions.Compiled);
         private static readonly Regex LinkRegex = new Regex(@"(https?://|www\.)\S+", RegexOptions.Compiled | RegexOptions.IgnoreCase);
         private static readonly Regex SlashNewlineRegex = new Regex(@"/n(?![a-z])", RegexOptions.Compiled);
         private static readonly Regex MultiSpaceRegex = new Regex(@"[ \t]{2,}", RegexOptions.Compiled);
         private static readonly Regex BlankLinesRegex = new Regex(@"\n{3,}", RegexOptions.Compiled);
+        private static readonly Regex TagRegex = new Regex(@"</?(?:b|i|color|size)(?:=[^<>]*)?>", RegexOptions.Compiled | RegexOptions.IgnoreCase);
+        private static readonly Regex SizeTagRegex = new Regex(@"<size=(\d+)>|</size>", RegexOptions.Compiled | RegexOptions.IgnoreCase);
 
         private ConfigData config;
         private NewsData newsData;
@@ -119,6 +121,9 @@ namespace Oxide.Plugins
         private const int BodyWrapWithImage = 52;
         private const int BodyWrapFullWidth = 104;
         private const float BodyLineUnits = 18f;
+        private const int BodyFontSize = 15;
+        private const int MaxBodyFontSize = 100;
+        private const int PreviewSourceChars = 1000;
         private const float PopupWidthUnits = 832f;
         private const float PopupHeightUnits = 468f;
         private const float EditorWidthUnits = 947.2f;
@@ -132,7 +137,7 @@ namespace Oxide.Plugins
         private static readonly string[] AdminSorts = { "newest", "oldest", "reads", "likes" };
         private static readonly string[] AdminSortKeys = { "SortNewest", "SortOldest", "SortReads", "SortLikes" };
         private static readonly string[] TypeNames = { "Info", "Warning", "Alert", "Event", "Update" };
-        private static readonly string[] TypeLabels = { "INFO", "WARNING", "ALERT", "EVENT", "UPDATE" };
+        private static readonly string[] TypeKeys = { "TypeInfo", "TypeWarning", "TypeAlert", "TypeEvent", "TypeUpdate" };
         private static readonly string[] TypeFilterCommands = { "news.filter info", "news.filter warning", "news.filter alert", "news.filter event", "news.filter update" };
         private static readonly int[] TitleFontSizes = { 32, 28, 26, 24, 22, 20, 18, 16 };
         private const int AutosaveKeepDays = 30;
@@ -328,7 +333,9 @@ namespace Oxide.Plugins
             public bool IsDraft;
             public bool ExpireChanged;
             public bool PollTimerChanged;
+            public bool PollClosedChanged;
             public string CountdownInput = string.Empty;
+            [JsonIgnore] public bool LinksRemoved;
             [JsonIgnore] public bool Publishes => IsNew || IsDraft;
             public long SavedAt;
 
@@ -479,6 +486,7 @@ namespace Oxide.Plugins
                 ["NewPoll"] = "NEW POLL",
                 ["PollLabel"] = "POLL",
                 ["PollVotes"] = "{0} VOTES",
+                ["PollVotesOne"] = "1 VOTE",
                 ["PollClickToVote"] = "CLICK AN OPTION TO VOTE",
                 ["PollVotedChange"] = "YOU VOTED  •  CLICK TO CHANGE",
                 ["PollVoted"] = "THANKS FOR VOTING",
@@ -520,6 +528,11 @@ namespace Oxide.Plugins
                 ["AnnouncementTitle"] = "ANNOUNCEMENT TITLE",
                 ["ImageUrl"] = "IMAGE URL (leave empty for no image)",
                 ["TypeLabel"] = "ANNOUNCEMENT TYPE",
+                ["TypeInfo"] = "INFO",
+                ["TypeWarning"] = "WARNING",
+                ["TypeAlert"] = "ALERT",
+                ["TypeEvent"] = "EVENT",
+                ["TypeUpdate"] = "UPDATE",
                 ["Options"] = "OPTIONS",
                 ["OptionPin"] = "PIN TO TOP",
                 ["OptionNotify"] = "NOTIFY ONLINE PLAYERS",
@@ -540,10 +553,11 @@ namespace Oxide.Plugins
                 ["DelButton"] = "DEL",
                 ["ResendButton"] = "RESEND",
                 ["PostsCount"] = "{0} POSTS",
+                ["PostsCountOne"] = "1 POST",
                 ["DeleteAnnouncement"] = "DELETE ANNOUNCEMENT",
                 ["DeleteConfirmBody"] = "\"{0}\"\nThis cannot be undone.",
                 ["ConfirmDelete"] = "DELETE",
-                ["EditTargetGone"] = "The announcement you were editing was removed before you could save.",
+                ["EditTargetGoneKept"] = "The announcement you were editing was removed meanwhile. Your text is still here as a new post: publish it or save it as a draft.",
                 ["TitleRequired"] = "Please enter a title before publishing.",
                 ["InvalidImageUrl"] = "That image URL is not valid. Use a direct http(s) link to an image, or leave it empty.",
                 ["PublishedNoNotify"] = "Announcement published (online players were not notified).",
@@ -615,6 +629,7 @@ namespace Oxide.Plugins
                 ["ContinueEditing"] = "CONTINUE EDITING",
                 ["Discard"] = "DISCARD",
                 ["UnsavedDiscarded"] = "Unsaved post discarded.",
+                ["UnsavedKept"] = "Your unsaved post \"{0}\" is now a draft in News Management.",
                 ["AutosaveHint"] = "CHANGES ARE SAVED AUTOMATICALLY",
 
                 ["SaveDraft"] = "SAVE DRAFT",
@@ -626,6 +641,7 @@ namespace Oxide.Plugins
                 ["DraftPublished"] = "Draft published and sent to {0} online player(s).",
                 ["ConsolePublishUsage"] = "Usage: news.publish <index|id>",
                 ["ConsoleNotDraft"] = "That announcement is already published.",
+                ["ConsoleIsDraft"] = "That announcement is a draft, so there is nobody to notify. Publish it first: news.publish <index|id>",
                 ["ConsolePublished"] = "Published '{0}'",
 
                 ["AudienceLabel"] = "WHO CAN SEE IT",
@@ -656,6 +672,8 @@ namespace Oxide.Plugins
                 ["TitleCounter"] = "{0} / {1}",
                 ["BodyCounter"] = "{0} CHARACTERS",
                 ["BodyCounterLong"] = "{0} CHARACTERS  •  LONG, PLAYERS WILL SCROLL",
+                ["BodyLinksRemoved"] = "LINKS WERE REMOVED (StripLinksFromBody)",
+                ["LinksRemoved"] = "Links were removed from the text. Set StripLinksFromBody to false in the config to keep them.",
 
                 ["ImageOk"] = "✓ Direct image link",
                 ["ImageHintImgur"] = "That's an imgur page, not the picture. Right-click the image > Copy image address (i.imgur.com/....png)",
@@ -739,6 +757,8 @@ namespace Oxide.Plugins
 
         private string NormalizeInputBody(string value) => NormalizeBodyText(LimitText(value, MaxContentChars), config.General.StripLinksFromBody);
 
+        private bool LosesLinks(string typedText) => config.General.StripLinksFromBody && LinkRegex.IsMatch(LimitText(typedText, MaxContentChars));
+
         private static string LimitText(string value, int maxLength)
         {
             value = value ?? string.Empty;
@@ -784,6 +804,33 @@ namespace Oxide.Plugins
                 pos = end + 1;
             }
             return lines;
+        }
+
+        private static float BodyHeight(string text, int wrapChars)
+        {
+            if (string.IsNullOrEmpty(text) || text.IndexOf('<') < 0) return CountBodyLines(text, wrapChars) * BodyLineUnits;
+
+            float height = 0f;
+            int size = BodyFontSize, start = 0;
+            while (start <= text.Length)
+            {
+                int end = text.IndexOf('\n', start);
+                if (end < 0) end = text.Length;
+                string line = text.Substring(start, end - start);
+
+                int largest = size;
+                foreach (Match tag in SizeTagRegex.Matches(line))
+                {
+                    int wanted;
+                    if (!int.TryParse(tag.Groups[1].Value, NumberStyles.None, CultureInfo.InvariantCulture, out wanted)) wanted = BodyFontSize;
+                    size = Math.Max(1, Math.Min(MaxBodyFontSize, wanted));
+                    if (size > largest) largest = size;
+                }
+
+                height += CountBodyLines(PlainText(line), wrapChars * BodyFontSize / largest) * BodyLineUnits * largest / BodyFontSize;
+                start = end + 1;
+            }
+            return height;
         }
 
         private static int CountWrappedLines(string text, int perLine)
@@ -854,9 +901,9 @@ namespace Oxide.Plugins
             type = AnnouncementType.Info;
             var matches = CommandSplitRegex.Matches(arg.FullString.ToString());
             var values = new List<string>(matches.Count);
-            foreach (Match match in matches) values.Add(match.Value.Trim('"'));
+            foreach (Match match in matches) values.Add(match.Groups[1].Success ? match.Groups[1].Value.Replace("\\\"", "\"") : match.Value.Trim('"'));
 
-            if (values.Count > required && !matches[matches.Count - 1].Value.StartsWith("\""))
+            if (values.Count > required && matches[matches.Count - 1].Value.IndexOf('"') < 0)
             {
                 AnnouncementType parsed;
                 if (TryParseType(values[values.Count - 1], out parsed))
@@ -924,14 +971,41 @@ namespace Oxide.Plugins
 
         private static string TypeName(AnnouncementType type) => (int)type >= 0 && (int)type < TypeNames.Length ? TypeNames[(int)type] : type.ToString();
 
-        private static string TypeLabel(AnnouncementType type) => (int)type >= 0 && (int)type < TypeLabels.Length ? TypeLabels[(int)type] : type.ToString().ToUpper();
+        private string TypeLabel(AnnouncementType type, BasePlayer player = null) => (int)type >= 0 && (int)type < TypeKeys.Length ? Msg(TypeKeys[(int)type], player) : type.ToString().ToUpper();
+
+        private static string PlainText(string text)
+        {
+            text = text ?? string.Empty;
+            return text.IndexOf('<') < 0 ? text : TagRegex.Replace(text, string.Empty);
+        }
+
+        private string TitleOf(Announcement ann, BasePlayer player = null)
+        {
+            string title = PlainText(ann?.Title).Trim();
+            return title.Length == 0 ? Msg("NoTitle", player) : title;
+        }
+
+        private string CountdownTitleOf(Announcement ann, BasePlayer player)
+        {
+            string label = PlainText(ann.CountdownLabel).Trim();
+            return label.Length == 0 ? Msg("CountdownDefaultLabel", player) : label.ToUpper();
+        }
+
+        private string AuthorNameOf(Announcement ann, BasePlayer player = null)
+        {
+            string author = PlainText(ann.Author).Trim();
+            return author.Length == 0 ? Msg("Unknown", player) : author;
+        }
 
         private static string PreviewLine(string text, int maxChars)
         {
             text = text ?? string.Empty;
+            if (text.IndexOf('<', 0, Math.Min(text.Length, maxChars + 8)) >= 0) text = PlainText(LimitText(text, PreviewSourceChars));
             if (text.Length > maxChars + 8) text = text.Substring(0, maxChars + 8);
             return Ellipsize(text.Replace('\n', ' '), maxChars);
         }
+
+        private string VotesText(int votes, BasePlayer player) => votes == 1 ? Msg("PollVotesOne", player) : Msg("PollVotes", player, votes);
 
         private static bool IsPollOpen(Announcement ann) => HasPoll(ann) && !ann.PollClosed && (ann.PollEndsAt <= 0 || NowTicks < ann.PollEndsAt);
 
@@ -1130,6 +1204,8 @@ namespace Oxide.Plugins
                 ["pinned"] = ann.Pinned,
                 ["pollOptions"] = HasPoll(ann) ? ann.PollOptions.ToArray() : new string[0],
                 ["pollVotes"] = ann.PollVotes.Count,
+                ["pollResults"] = HasPoll(ann) ? CountVotes(ann) : new int[0],
+                ["draft"] = ann.Draft,
                 ["group"] = ann.Group ?? string.Empty,
                 ["expiresAt"] = ann.ExpiresAt,
                 ["pollEndsAt"] = ann.PollEndsAt,
@@ -1174,6 +1250,13 @@ namespace Oxide.Plugins
         {
             var player = arg.Player();
             return CanAdmin(player) ? player : null;
+        }
+
+        private Announcement AdminPost(BasePlayer player, ConsoleSystem.Arg arg)
+        {
+            var ann = FindById(arg.GetString(0));
+            if (ann == null && IsOnScreen(player, UiScreen.Admin)) RedrawThrottled(player, UiScreen.Admin);
+            return ann;
         }
 
         private bool DiscordConfigured => config.Discord.Enabled && !string.IsNullOrEmpty(config.Discord.WebhookUrl);
@@ -1355,6 +1438,8 @@ namespace Oxide.Plugins
         private void AnnouncePollResults(Announcement ann)
         {
             Interface.CallHook("OnNewsPollClosed", BuildHookData(ann));
+            foreach (var p in BasePlayer.activePlayerList)
+                if (p != null && p.IsConnected && IsPopupOpen(p.userID, ann.Id)) RedrawPoll(p, ann);
             if (!config.Polls.AnnounceResults) return;
 
             int[] counts = CountVotes(ann);
@@ -1375,8 +1460,9 @@ namespace Oxide.Plugins
                 if (counts[i] > best) { best = counts[i]; winner = i; winners = 1; }
                 else if (counts[i] == best) winners++;
             }
-            if (total == 0) return Msg("PollResultNoVotes", player, ann.Title);
-            if (winners == 1) return Msg(best == 1 ? "PollResultWinnerOne" : "PollResultWinner", player, ann.Title, ann.PollOptions[winner], Mathf.RoundToInt(100f * best / total), best);
+            string title = TitleOf(ann, player);
+            if (total == 0) return Msg("PollResultNoVotes", player, title);
+            if (winners == 1) return Msg(best == 1 ? "PollResultWinnerOne" : "PollResultWinner", player, title, ann.PollOptions[winner], Mathf.RoundToInt(100f * best / total), best);
 
             var tied = new StringBuilder();
             for (int i = 0; i < counts.Length; i++)
@@ -1385,7 +1471,7 @@ namespace Oxide.Plugins
                 if (tied.Length > 0) tied.Append(" / ");
                 tied.Append(ann.PollOptions[i]);
             }
-            return Msg("PollResultTie", player, ann.Title, tied.ToString(), best);
+            return Msg("PollResultTie", player, title, tied.ToString(), best);
         }
 
         private void OnPluginLoaded(Plugin plugin)
@@ -1700,7 +1786,7 @@ namespace Oxide.Plugins
                 MarkSeen(p.userID, ann.Timestamp);
                 if (!GetPrefs(p.userID).Popups)
                 {
-                    SendReply(p, Msg("NewPostChat", p, ann.Title));
+                    SendReply(p, Msg("NewPostChat", p, TitleOf(ann, p)));
                     continue;
                 }
                 if (config.Notification.Enabled || playersWithUiOpen.Contains(p.userID))
@@ -1735,7 +1821,7 @@ namespace Oxide.Plugins
             if (!announcements.Remove(ann)) return;
             displayOrderDirty = true;
             if (HasActivity(ann)) dirtyParts |= DataParts.Activity;
-            Interface.CallHook("OnNewsDeleted", BuildHookData(ann));
+            if (!ann.Draft) Interface.CallHook("OnNewsDeleted", BuildHookData(ann));
         }
 
         private void PublishDraft(Announcement ann)
@@ -1776,7 +1862,7 @@ namespace Oxide.Plugins
 
             AnnouncementType type;
             var values = SplitCommandLine(arg, 3, out type);
-            if (values.Count < 3)
+            if (values.Count < 3 || string.IsNullOrWhiteSpace(values[0]))
             {
                 SendReply(arg, Msg("ConsoleShowUsage"));
                 return;
@@ -1789,10 +1875,15 @@ namespace Oxide.Plugins
             var ann = CreateAnnouncement(values[0], image, text, type, AuthorOf(arg), false);
             SendToDiscord(ann);
             NotifyPlayers(ann);
+            ReplyPosted(arg, ann, text);
+        }
 
+        private void ReplyPosted(ConsoleSystem.Arg arg, Announcement ann, string typedText)
+        {
             SendReply(arg, Msg("NewsBroadcasted"));
             string problem = ImageLinkProblem(ann.ImageUrl);
             if (problem != null) SendReply(arg, Msg("ImageWarning", null, Msg(problem)));
+            if (LosesLinks(typedText)) SendReply(arg, Msg("LinksRemoved"));
         }
 
         [ConsoleCommand("news.poll")]
@@ -1802,7 +1893,7 @@ namespace Oxide.Plugins
 
             AnnouncementType type;
             var values = SplitCommandLine(arg, 3, out type);
-            if (values.Count < 3)
+            if (values.Count < 3 || string.IsNullOrWhiteSpace(values[0]))
             {
                 SendReply(arg, Msg("ConsolePollUsage"));
                 return;
@@ -1818,7 +1909,7 @@ namespace Oxide.Plugins
             var ann = CreateAnnouncement(values[0], string.Empty, values[1], type, AuthorOf(arg), false, options);
             SendToDiscord(ann);
             NotifyPlayers(ann);
-            SendReply(arg, Msg("NewsBroadcasted"));
+            ReplyPosted(arg, ann, values[1]);
         }
 
         [ConsoleCommand("news.trigger")]
@@ -1904,7 +1995,8 @@ namespace Oxide.Plugins
                 return;
             }
 
-            SendReply(arg, Msg("Resent", null, NotifyPlayers(announcements[index])));
+            var ann = announcements[index];
+            SendReply(arg, ann.Draft ? Msg("ConsoleIsDraft") : Msg("Resent", null, NotifyPlayers(ann)));
         }
 
         [ConsoleCommand("news.publish")]
@@ -2106,6 +2198,12 @@ namespace Oxide.Plugins
             if (currentScreens.TryGetValue(userId, out screen) && (screen == UiScreen.Archive || screen == UiScreen.Admin)) Redraw(player, screen);
         }
 
+        private bool IsOnScreen(BasePlayer player, UiScreen screen)
+        {
+            UiScreen current;
+            return currentScreens.TryGetValue(player.userID, out current) && current == screen;
+        }
+
         private void CancelRedraw(ulong userId)
         {
             Timer t;
@@ -2126,6 +2224,7 @@ namespace Oxide.Plugins
             if (ann == null || !CanSee(player, ann))
             {
                 DestroyNotification(player);
+                if (ArgCount(arg) > 1 && (IsOnScreen(player, UiScreen.Archive) || openPopups.ContainsKey(player.userID))) RedrawThrottled(player, UiScreen.Archive);
                 return;
             }
 
@@ -2180,7 +2279,7 @@ namespace Oxide.Plugins
             if (!RequireView(player)) return;
 
             var ann = FindById(arg.GetString(0));
-            if (ann == null || !CanSee(player, ann) || !IsPollOpen(ann)) return;
+            if (!HasPoll(ann) || !CanSee(player, ann)) return;
 
             int option = arg.GetInt(1, -1);
             if (option < 0 || option >= ann.PollOptions.Count) return;
@@ -2190,6 +2289,12 @@ namespace Oxide.Plugins
             float nextAllowed;
             if (voteCooldowns.TryGetValue(userId, out nextAllowed) && now < nextAllowed) return;
             voteCooldowns[userId] = now + VoteCooldownSeconds;
+
+            if (!IsPollOpen(ann))
+            {
+                if (IsPopupOpen(userId, ann.Id)) RedrawPoll(player, ann);
+                return;
+            }
 
             int previous = VoteOf(ann, userId);
             if (previous == option) return;
@@ -2204,16 +2309,15 @@ namespace Oxide.Plugins
             Interface.CallHook("OnNewsPollVote", player, BuildHookData(ann), option);
             StopAutoClose(player);
 
-            if (IsPopupOpen(userId, ann.Id))
-            {
-                var container = new Ui();
-                AddPollBlock(container, player, ann, false, true);
-                SwapUi(player, container, PollPanelName);
-            }
-            else
-            {
-                ShowPopup(player, ann, PopupOrigin.Direct);
-            }
+            if (IsPopupOpen(userId, ann.Id)) RedrawPoll(player, ann, true);
+            else ShowPopup(player, ann, PopupOrigin.Direct);
+        }
+
+        private void RedrawPoll(BasePlayer player, Announcement ann, bool justVoted = false)
+        {
+            var container = new Ui();
+            AddPollBlock(container, player, ann, false, justVoted);
+            SwapUi(player, container, PollPanelName);
         }
 
         [ConsoleCommand("news.like")]
@@ -2370,13 +2474,7 @@ namespace Oxide.Plugins
             {
                 var target = FindById(session.EditingId);
                 if (target != null) session.IsDraft = target.Draft;
-                else
-                {
-                    session.EditingId = string.Empty;
-                    session.IsDraft = false;
-                    session.Notify = true;
-                    session.Discord = DiscordConfigured;
-                }
+                else ContinueAsNewPost(session);
             }
             editors[player.userID] = session;
             ShowEditor(player);
@@ -2435,7 +2533,7 @@ namespace Oxide.Plugins
             var player = AdminPlayer(arg);
             if (player == null) return;
 
-            var original = FindById(arg.GetString(0));
+            var original = AdminPost(player, arg);
             if (original == null) return;
 
             var session = new EditorSession
@@ -2480,7 +2578,7 @@ namespace Oxide.Plugins
             var player = AdminPlayer(arg);
             if (player == null) return;
 
-            var original = FindById(arg.GetString(0));
+            var original = AdminPost(player, arg);
             if (original == null) return;
 
             bool futureCountdown = original.CountdownTo > NowTicks;
@@ -2506,7 +2604,7 @@ namespace Oxide.Plugins
             };
             session.LoadPollOptions(original);
             editors[player.userID] = session;
-            SendReply(player, Msg("Copied", player, Ellipsize(original.Title, 40)));
+            SendReply(player, Msg("Copied", player, Ellipsize(TitleOf(original, player), 40)));
             ShowEditor(player);
         }
 
@@ -2532,12 +2630,12 @@ namespace Oxide.Plugins
             var player = AdminPlayer(arg);
             if (player == null) return;
 
-            var ann = FindById(arg.GetString(0));
+            var ann = AdminPost(player, arg);
             if (ann == null) return;
 
             ann.Pinned = !ann.Pinned;
             SaveAnnouncements();
-            Interface.CallHook("OnNewsEdited", BuildHookData(ann));
+            if (!ann.Draft) Interface.CallHook("OnNewsEdited", BuildHookData(ann));
             ShowAdminList(player, arg.GetInt(1, 0));
         }
 
@@ -2547,7 +2645,7 @@ namespace Oxide.Plugins
             var player = AdminPlayer(arg);
             if (player == null) return;
 
-            var ann = FindById(arg.GetString(0));
+            var ann = AdminPost(player, arg);
             if (ann == null || ann.Draft) return;
 
             int page = arg.GetInt(1, 0);
@@ -2562,11 +2660,11 @@ namespace Oxide.Plugins
             var player = AdminPlayer(arg);
             if (player == null) return;
 
-            string id = arg.GetString(0);
-            if (string.IsNullOrEmpty(id) || FindById(id) == null) return;
+            var ann = AdminPost(player, arg);
+            if (ann == null) return;
 
             var sel = GetAdminSelection(player.userID);
-            if (!sel.Remove(id)) sel.Add(id);
+            if (!sel.Remove(ann.Id)) sel.Add(ann.Id);
 
             ShowAdminList(player, arg.GetInt(1, 0));
         }
@@ -2635,7 +2733,8 @@ namespace Oxide.Plugins
             if (changed > 0)
             {
                 SaveAnnouncements();
-                foreach (var ann in edited) Interface.CallHook("OnNewsEdited", BuildHookData(ann));
+                foreach (var ann in edited)
+                    if (!ann.Draft) Interface.CallHook("OnNewsEdited", BuildHookData(ann));
                 SendReply(player, Msg(pin ? "BulkPinned" : "BulkUnpinned", player, changed));
             }
             Pool.FreeUnmanaged(ref edited);
@@ -2677,7 +2776,8 @@ namespace Oxide.Plugins
             var player = AdminPlayer(arg);
             if (player == null) return;
 
-            ShowDeleteConfirm(player, arg.GetString(0), arg.GetInt(1, 0));
+            var ann = AdminPost(player, arg);
+            if (ann != null) ShowDeleteConfirm(player, ann, arg.GetInt(1, 0));
         }
 
         [ConsoleCommand("news.admin.del")]
@@ -2734,7 +2834,7 @@ namespace Oxide.Plugins
             }
             ann.PollOptions = options;
             ann.PollVotes = votes;
-            ann.PollClosed = session.PollClosed;
+            if (session.PollClosedChanged) ann.PollClosed = session.PollClosed;
         }
 
         private EditorSession GetEditor(BasePlayer player)
@@ -2743,11 +2843,35 @@ namespace Oxide.Plugins
             return player != null && editors.TryGetValue(player.userID, out session) ? session : null;
         }
 
+        private void ContinueAsNewPost(EditorSession session)
+        {
+            session.EditingId = string.Empty;
+            session.IsDraft = false;
+            session.Notify = true;
+            session.Discord = DiscordConfigured;
+        }
+
         private void AutosaveEditor(BasePlayer player, EditorSession session)
         {
+            EditorSession waiting;
+            if (autosaveData.EditorAutosaves.TryGetValue(player.userID, out waiting) && !ReferenceEquals(waiting, session)) KeepUnsaved(player, waiting);
             session.SavedAt = NowTicks;
             autosaveData.EditorAutosaves[player.userID] = session;
             MarkDirty(DataParts.Autosaves);
+        }
+
+        private void KeepUnsaved(BasePlayer player, EditorSession session)
+        {
+            var draft = session?.Draft;
+            if (draft == null || string.IsNullOrEmpty(draft.Title + draft.Text + draft.ImageUrl)) return;
+            var live = FindById(session.EditingId);
+            if (live != null && live.Title == draft.Title && live.Text == draft.Text && live.ImageUrl == draft.ImageUrl) return;
+
+            Dictionary<int, int> slotMap;
+            var ann = PostFromEditor(player, draft, session.Poll ? BuildPollOptions(session, out slotMap) : null);
+            if (string.IsNullOrEmpty(ann.Title)) ann.Title = Msg("NoTitle", player);
+            AddAnnouncement(ann, true);
+            SendReply(player, Msg("UnsavedKept", player, Ellipsize(TitleOf(ann, player), 40)));
         }
 
         private void CloseEditor(ulong userId)
@@ -2790,6 +2914,7 @@ namespace Oxide.Plugins
                     ann.Title = LimitText(value, MaxTitleChars).Trim();
                     break;
                 case "text":
+                    session.LinksRemoved = LosesLinks(value);
                     ann.Text = NormalizeInputBody(value);
                     break;
                 case "poll1":
@@ -2850,7 +2975,10 @@ namespace Oxide.Plugins
                 case "notify": session.Notify = !session.Notify; break;
                 case "discord": session.Discord = !session.Discord && DiscordConfigured; break;
                 case "poll": session.Poll = !session.Poll; break;
-                case "pollclosed": session.PollClosed = !session.PollClosed; break;
+                case "pollclosed":
+                    session.PollClosed = !session.PollClosed;
+                    session.PollClosedChanged = true;
+                    break;
                 case "audience":
                 {
                     var choices = new List<string> { string.Empty };
@@ -2938,18 +3066,7 @@ namespace Oxide.Plugins
             bool pollJustClosed = false;
             if (session.IsNew)
             {
-                ann = new Announcement
-                {
-                    Id = NewAnnouncementId(),
-                    Title = draft.Title,
-                    ImageUrl = NormalizeImageUrl(draft.ImageUrl),
-                    Text = NormalizeInputBody(draft.Text),
-                    Author = string.IsNullOrEmpty(draft.Author) ? player.displayName : draft.Author,
-                    Type = draft.Type,
-                    Pinned = draft.Pinned
-                };
-                if (pollOptions != null && pollOptions.Count >= 2) ann.PollOptions = pollOptions;
-                ApplyEditorSettings(draft, ann);
+                ann = PostFromEditor(player, draft, pollOptions);
                 AddAnnouncement(ann, asDraft);
                 published = !asDraft;
             }
@@ -2958,9 +3075,10 @@ namespace Oxide.Plugins
                 ann = FindById(session.EditingId);
                 if (ann == null)
                 {
-                    SendReply(player, Msg("EditTargetGone", player));
-                    CloseEditor(player.userID);
-                    ShowAdminList(player, 0);
+                    ContinueAsNewPost(session);
+                    AutosaveEditor(player, session);
+                    SendReply(player, Msg("EditTargetGoneKept", player));
+                    ShowEditor(player);
                     return;
                 }
 
@@ -2988,7 +3106,7 @@ namespace Oxide.Plugins
                         ann.EditedDate = Now();
                         if (session.ExpireChanged) ann.ExpiresAt = ann.ExpireDays > 0 ? now + ann.ExpireDays * TimeSpan.TicksPerDay : 0;
                         if (!HasPoll(ann)) ann.PollEndsAt = 0;
-                        else if (session.PollTimerChanged) ann.PollEndsAt = ann.PollHours > 0 ? now + ann.PollHours * TimeSpan.TicksPerHour : 0;
+                        else if (session.PollTimerChanged || (wasClosed && !ann.PollClosed && ann.PollEndsAt <= now)) ann.PollEndsAt = ann.PollHours > 0 ? now + ann.PollHours * TimeSpan.TicksPerHour : 0;
                         pollJustClosed = !wasClosed && ann.PollClosed && HasPoll(ann);
                     }
                     SaveAnnouncements();
@@ -2997,23 +3115,41 @@ namespace Oxide.Plugins
                 }
             }
 
+            int page = published || session.IsNew ? 0 : GetAdminView(player.userID).Page;
             CloseEditor(player.userID);
             if (pollJustClosed) AnnouncePollResults(ann);
 
             if (asDraft)
             {
-                ShowAdminList(player, 0);
+                ShowAdminList(player, page);
                 SendReply(player, Msg("DraftSaved", player));
                 return;
             }
 
             if (published && session.Discord) SendToDiscord(ann);
             int reached = session.Notify ? NotifyPlayers(ann) : 0;
-            ShowAdminList(player, 0);
+            ShowAdminList(player, page);
 
             if (!published) SendReply(player, Msg("AnnouncementUpdated", player));
             else if (session.Notify) SendReply(player, Msg("AnnouncementSavedNotified", player, reached));
             else SendReply(player, Msg("PublishedNoNotify", player));
+        }
+
+        private Announcement PostFromEditor(BasePlayer player, Announcement draft, List<string> pollOptions)
+        {
+            var ann = new Announcement
+            {
+                Id = NewAnnouncementId(),
+                Title = draft.Title,
+                ImageUrl = NormalizeImageUrl(draft.ImageUrl),
+                Text = NormalizeInputBody(draft.Text),
+                Author = string.IsNullOrEmpty(draft.Author) ? player.displayName : draft.Author,
+                Type = draft.Type,
+                Pinned = draft.Pinned
+            };
+            if (pollOptions != null && pollOptions.Count >= 2) ann.PollOptions = pollOptions;
+            ApplyEditorSettings(draft, ann);
+            return ann;
         }
 
         private static void ApplyEditorSettings(Announcement from, Announcement to)
@@ -3032,7 +3168,17 @@ namespace Oxide.Plugins
             if (player == null) return;
 
             CloseEditor(player.userID);
-            ShowAdminList(player, 0);
+            ShowAdminList(player, GetAdminView(player.userID).Page);
+        }
+
+        [ConsoleCommand("news.editor.close")]
+        private void CmdEditorClose(ConsoleSystem.Arg arg)
+        {
+            var player = AdminPlayer(arg);
+            if (player == null) return;
+
+            editors.Remove(player.userID);
+            ShowAdminList(player, GetAdminView(player.userID).Page);
         }
         #endregion
 
@@ -3162,9 +3308,17 @@ namespace Oxide.Plugins
         #endregion
 
         #region Notification UI
-        private void ToastPlacement(out string anchorMin, out string anchorMax, out string offset)
+        private void ToastPlacement(bool overMenu, out string anchorMin, out string anchorMax, out string offset)
         {
             const float width = 0.19f, height = 0.085f;
+            if (overMenu)
+            {
+                anchorMin = Anchor(0.5f - width / 2f, 0.912f);
+                anchorMax = Anchor(0.5f + width / 2f, 0.912f + height);
+                offset = "0 0";
+                return;
+            }
+
             string position = config.Notification.Position ?? string.Empty;
             float x = position.EndsWith("Left", StringComparison.OrdinalIgnoreCase) ? 0.01f
                 : position.EndsWith("Center", StringComparison.OrdinalIgnoreCase) ? 0.5f - width / 2f : 0.98f - width;
@@ -3197,11 +3351,9 @@ namespace Oxide.Plugins
 
         private void ShowNotification(BasePlayer player, Announcement ann, ref string root, ref Dictionary<string, string> toasts)
         {
-            string safeTitle = ann.Title ?? string.Empty;
-
             if (config.Notification.UseNotifyPlugin && Notify != null && Notify.IsLoaded)
             {
-                Notify.Call("SendNotify", player.UserIDString, config.Notification.NotifyType, safeTitle);
+                Notify.Call("SendNotify", player.UserIDString, config.Notification.NotifyType, TitleOf(ann, player));
                 return;
             }
 
@@ -3212,12 +3364,13 @@ namespace Oxide.Plugins
                 root = NotificationLayer + "." + (++toastCounter).ToString(CultureInfo.InvariantCulture);
                 toasts = new Dictionary<string, string>();
             }
-            string language = lang.GetLanguage(player.UserIDString) ?? string.Empty;
+            bool overMenu = playersWithUiOpen.Contains(player.userID);
+            string variant = (lang.GetLanguage(player.UserIDString) ?? string.Empty) + (overMenu ? "+menu" : string.Empty);
             string json;
-            if (!toasts.TryGetValue(language, out json))
+            if (!toasts.TryGetValue(variant, out json))
             {
-                json = BuildToast(player, ann, safeTitle, root);
-                toasts[language] = json;
+                json = BuildToast(player, ann, root, overMenu);
+                toasts[variant] = json;
             }
 
             CuiHelper.AddUi(player, json);
@@ -3238,10 +3391,10 @@ namespace Oxide.Plugins
             });
         }
 
-        private string BuildToast(BasePlayer player, Announcement ann, string safeTitle, string root)
+        private string BuildToast(BasePlayer player, Announcement ann, string root, bool overMenu)
         {
             string anchorMin, anchorMax, offset;
-            ToastPlacement(out anchorMin, out anchorMax, out offset);
+            ToastPlacement(overMenu, out anchorMin, out anchorMax, out offset);
 
             var container = new Ui();
             var c = config.Colors;
@@ -3252,7 +3405,7 @@ namespace Oxide.Plugins
             {
                 Image = { Color = "0 0 0 0" },
                 RectTransform = { AnchorMin = anchorMin, AnchorMax = anchorMax, OffsetMin = offset, OffsetMax = offset }
-            }, "Hud", root);
+            }, overMenu ? "Overlay" : "Hud", root);
             AddPanelShadow(container, root, "0 0", "1 1", true, RadiusCard);
             AddSurface(container, root, "0 0", "1 1", "0.055 0.064 0.08 1", RadiusCard, $"news.view {ann.Id}", card, PanelRim);
             AddAccentBar(container, card, typeColor, 7f);
@@ -3260,13 +3413,13 @@ namespace Oxide.Plugins
             string kicker = Msg(HasPoll(ann) ? "NewPoll" : "NewAnnouncement", player);
             container.Add(new CuiLabel
             {
-                Text = { Text = $"{kicker}  <color={RgbaToHex(typeColor)}>•  {TypeLabel(ann.Type)}</color>", FontSize = 9, Align = TextAnchor.LowerLeft, Color = c.ButtonPrimary, Font = FontBold },
+                Text = { Text = $"{kicker}  <color={RgbaToHex(typeColor)}>•  {TypeLabel(ann.Type, player)}</color>", FontSize = 9, Align = TextAnchor.LowerLeft, Color = c.ButtonPrimary, Font = FontBold },
                 RectTransform = { AnchorMin = "0.06 0.64", AnchorMax = "0.88 0.92" }
             }, card);
 
             container.Add(new CuiLabel
             {
-                Text = { Text = Ellipsize(safeTitle, 28), FontSize = 13, Align = TextAnchor.MiddleLeft, Color = c.TextTitle, Font = FontBold },
+                Text = { Text = Ellipsize(TitleOf(ann, player), 28), FontSize = 13, Align = TextAnchor.MiddleLeft, Color = c.TextTitle, Font = FontBold },
                 RectTransform = { AnchorMin = "0.06 0.30", AnchorMax = "0.97 0.66" }
             }, card);
 
@@ -3373,6 +3526,7 @@ namespace Oxide.Plugins
             UiScreen previous;
             currentScreens.TryGetValue(player.userID, out previous);
             fresh = previous == UiScreen.None;
+            if (fresh) DestroyNotification(player);
             CuiHelper.DestroyUi(player, ConfirmLayer);
             openPopups.Remove(player.userID);
             CancelAutoClose(player.userID);
@@ -3855,7 +4009,7 @@ namespace Oxide.Plugins
             AddTopSheen(container, mainPanel, RadiusPanel);
 
             float pillLeft = 0.03f;
-            pillLeft = AddHeaderPill(container, mainPanel, TypeLabel(ann.Type), typeColor, "1 1 1 1", pillLeft);
+            pillLeft = AddHeaderPill(container, mainPanel, TypeLabel(ann.Type, player), typeColor, "1 1 1 1", pillLeft);
             if (HasPoll(ann))
                 pillLeft = AddHeaderPill(container, mainPanel, Msg("PollLabel", player), MixAlpha(c.ButtonPrimary, 0.22f), c.ButtonPrimary, pillLeft);
             if (!string.IsNullOrEmpty(ann.Group))
@@ -3892,7 +4046,7 @@ namespace Oxide.Plugins
                 AddCornerMasks(container, imgPanel, panelColor, RadiusCard);
             }
 
-            string titleText = (string.IsNullOrEmpty(ann.Title) ? Msg("NoTitle", player) : ann.Title).ToUpper();
+            string titleText = TitleOf(ann, player).ToUpper();
             int titleSize = PickTitleFontSize(titleText, (0.97f - contentLeft) * PopupWidthUnits, 0.13f * PopupHeightUnits);
             container.Add(new CuiElement
             {
@@ -3906,8 +4060,7 @@ namespace Oxide.Plugins
                 }
             });
 
-            string author = string.IsNullOrEmpty(ann.Author) ? Msg("Unknown", player) : ann.Author;
-            string meta = $"{Msg("PostedBy", player)} <color={accentHex}>{author.ToUpper()}</color>   •   {ann.Date}";
+            string meta = $"{Msg("PostedBy", player)} <color={accentHex}>{AuthorNameOf(ann, player).ToUpper()}</color>   •   {ann.Date}";
             if (!string.IsNullOrEmpty(ann.EditedDate)) meta += $"   •   {Msg("EditedTag", player)}";
             container.Add(new CuiLabel
             {
@@ -3928,9 +4081,8 @@ namespace Oxide.Plugins
 
             string bodyText = ann.Text ?? string.Empty;
             int wrap = hasImage ? BodyWrapWithImage : BodyWrapFullWidth;
-            int estLines = CountBodyLines(bodyText, wrap) + 1;
             float viewportUnits = (bodyTop - bodyBottom) * PopupHeightUnits;
-            int extra = Mathf.Max(0, Mathf.CeilToInt(estLines * BodyLineUnits - viewportUnits));
+            int extra = Mathf.Max(0, Mathf.CeilToInt(BodyHeight(bodyText, wrap) + BodyLineUnits - viewportUnits));
 
             string bodyScroll = mainPanel + ".Body";
             container.Add(new CuiElement
@@ -3957,7 +4109,7 @@ namespace Oxide.Plugins
 
             container.Add(new CuiLabel
             {
-                Text = { Text = bodyText, FontSize = 15, Align = TextAnchor.UpperLeft, Color = c.TextNormal, Font = FontRegular },
+                Text = { Text = bodyText, FontSize = BodyFontSize, Align = TextAnchor.UpperLeft, Color = c.TextNormal, Font = FontRegular },
                 RectTransform = { AnchorMin = "0 0", AnchorMax = "0.97 0.985" }
             }, bodyScroll);
 
@@ -4030,10 +4182,9 @@ namespace Oxide.Plugins
             float top = BodyTop - 0.008f, bottom = top - 0.062f;
             AddSurface(container, PopupPanel, Anchor(contentLeft, bottom), Anchor(0.97f, top), MixAlpha(c.ButtonPrimary, 0.10f), RadiusCard, null, CountdownName, MixAlpha(c.ButtonPrimary, 0.30f));
 
-            string label = string.IsNullOrEmpty(ann.CountdownLabel) ? Msg("CountdownDefaultLabel", player) : ann.CountdownLabel.ToUpper();
             container.Add(new CuiLabel
             {
-                Text = { Text = label, FontSize = 11, Align = TextAnchor.MiddleLeft, Color = c.ButtonPrimary, Font = FontBold },
+                Text = { Text = CountdownTitleOf(ann, player), FontSize = 11, Align = TextAnchor.MiddleLeft, Color = c.ButtonPrimary, Font = FontBold },
                 RectTransform = { AnchorMin = "0.025 0", AnchorMax = "0.5 1" }
             }, CountdownName);
 
@@ -4081,7 +4232,7 @@ namespace Oxide.Plugins
         {
             float pollH = PollBlockHeight(ann);
             int wrap = string.IsNullOrEmpty(ann.ImageUrl) ? BodyWrapFullWidth : BodyWrapWithImage;
-            float needed = Math.Max(0.09f, (CountBodyLines(ann.Text, wrap) * BodyLineUnits + 16f) / PopupHeightUnits);
+            float needed = Math.Max(0.09f, (BodyHeight(ann.Text, wrap) + 16f) / PopupHeightUnits);
             bodyBottom = Math.Max(BodyBottomDefault + pollH + 0.018f, BodyTopFor(ann) - needed);
             pollBottom = bodyBottom - 0.018f - pollH;
         }
@@ -4107,7 +4258,7 @@ namespace Oxide.Plugins
             float headBottom = 1f - 0.05f / h;
             container.Add(new CuiLabel
             {
-                Text = { Text = $"<color={RgbaToHex(c.ButtonPrimary)}>{Msg("PollLabel", player)}</color>   {Msg("PollVotes", player, total)}", FontSize = 10, Align = TextAnchor.MiddleLeft, Color = c.TextMuted, Font = FontBold },
+                Text = { Text = $"<color={RgbaToHex(c.ButtonPrimary)}>{Msg("PollLabel", player)}</color>   {VotesText(total, player)}", FontSize = 10, Align = TextAnchor.MiddleLeft, Color = c.TextMuted, Font = FontBold },
                 RectTransform = { AnchorMin = Anchor(0.03f, headBottom), AnchorMax = "0.55 1" }
             }, PollPanelName);
 
@@ -4181,9 +4332,11 @@ namespace Oxide.Plugins
 
             AddNavArrow(container, mainPanel, "<", prevCmd, "0.852 0.928", "0.877 0.972", c);
 
+            string position = Msg("PositionOf", player, index + 1, count);
+            if (count > 99) position = position.Replace(" ", string.Empty);
             container.Add(new CuiLabel
             {
-                Text = { Text = Msg("PositionOf", player, index + 1, count), FontSize = 10, Align = TextAnchor.MiddleCenter, Color = c.TextMuted, Font = FontBold },
+                Text = { Text = position, FontSize = count > 99 ? 8 : 10, Align = TextAnchor.MiddleCenter, Color = c.TextMuted, Font = FontBold },
                 RectTransform = { AnchorMin = "0.877 0.91", AnchorMax = "0.913 0.99" }
             }, mainPanel);
 
@@ -4324,7 +4477,7 @@ namespace Oxide.Plugins
                     textLeft = 0.142f;
                 }
 
-                string title = Ellipsize((string.IsNullOrEmpty(ann.Title) ? Msg("NoTitle", player) : ann.Title).ToUpper(), textLeft > 0.1f ? 40 : 52);
+                string title = Ellipsize(TitleOf(ann, player).ToUpper(), textLeft > 0.1f ? 40 : 52);
                 container.Add(new CuiLabel
                 {
                     Text = { Text = title, FontSize = 13, Align = TextAnchor.MiddleLeft, Color = isUnread ? c.TextTitle : c.TextNormal, Font = FontBold },
@@ -4353,16 +4506,16 @@ namespace Oxide.Plugins
                 string pollTag = string.Empty;
                 if (HasPoll(ann))
                 {
-                    pollTag = $"<color={RgbaToHex(c.ButtonPrimary)}>{Msg("PollLabel", player)} · {Msg("PollVotes", player, ann.PollVotes.Count)}</color>   ";
+                    pollTag = $"<color={RgbaToHex(c.ButtonPrimary)}>{Msg("PollLabel", player)} · {VotesText(ann.PollVotes.Count, player)}</color>   ";
                     previewChars -= 16;
                 }
                 if (ann.CountdownTo > now)
                 {
-                    string label = string.IsNullOrEmpty(ann.CountdownLabel) ? Msg("CountdownDefaultLabel", player) : ann.CountdownLabel.ToUpper();
+                    string label = CountdownTitleOf(ann, player);
                     pollTag += $"<color={RgbaToHex(c.ButtonPrimary)}>{label} {FormatSpan(ann.CountdownTo - now, player).ToUpper()}</color>   ";
                     previewChars -= label.Length + 9;
                 }
-                string preview = $"<color={RgbaToHex(typeColor)}>{TypeLabel(ann.Type)}</color>   {pollTag}{PreviewLine(ann.Text, Math.Max(12, previewChars))}";
+                string preview = $"<color={RgbaToHex(typeColor)}>{TypeLabel(ann.Type, player)}</color>   {pollTag}{PreviewLine(ann.Text, Math.Max(12, previewChars))}";
                 container.Add(new CuiLabel
                 {
                     Text = { Text = preview, FontSize = 11, Align = TextAnchor.UpperLeft, Color = c.TextMuted, Font = FontRegular },
@@ -4414,7 +4567,7 @@ namespace Oxide.Plugins
             float left = 0.025f;
             left = AddFilterChip(container, mainPanel, "all", Msg("FilterAll", player), c.ButtonPrimary, current, left, "news.filter all");
             for (int i = 0; i < TypeNames.Length; i++)
-                left = AddFilterChip(container, mainPanel, TypeNames[i], TypeLabels[i], GetTypeColor((AnnouncementType)i), current, left, TypeFilterCommands[i]);
+                left = AddFilterChip(container, mainPanel, TypeNames[i], TypeLabel((AnnouncementType)i, player), GetTypeColor((AnnouncementType)i), current, left, TypeFilterCommands[i]);
             AddFilterChip(container, mainPanel, "polls", Msg("FilterPolls", player), c.ButtonPrimary, current, left, "news.filter polls");
 
             AddSearchField(container, player, mainPanel, Anchor(0.66f, FilterRowBottom), Anchor(0.975f, FilterRowTop), filter?.Query, "news.search", "news.search.clear", mainPanel + ".Search");
@@ -4593,7 +4746,7 @@ namespace Oxide.Plugins
 
             container.Add(new CuiLabel
             {
-                Text = { Text = $"{Msg("AdminControl", player)}  <color={RgbaToHex(c.TextMuted)}>/  {(config.General.ServerName ?? string.Empty).ToUpper()}</color>", FontSize = 17, Align = TextAnchor.MiddleLeft, Color = c.TextTitle, Font = FontBold },
+                Text = { Text = $"{Msg("AdminControl", player)}  <color={RgbaToHex(c.TextMuted)}>/  {PlainText(config.General.ServerName).ToUpper()}</color>", FontSize = 17, Align = TextAnchor.MiddleLeft, Color = c.TextTitle, Font = FontBold },
                 RectTransform = { AnchorMin = g.Min(left, 48f), AnchorMax = g.Max(560f, 14f) }
             }, panel);
             AddGhostButton(container, panel, Msg("Themes", player), "news.admin.themes", g.Min(right - 334f, 46f), g.Max(right - 222f, 16f), c.TextNormal, 9);
@@ -4741,7 +4894,7 @@ namespace Oxide.Plugins
             string banner = AddSurface(container, panel, g.Min(AdminSidePad, 210f), g.Max(AdminWidthUnits - AdminSidePad, 180f), color, RadiusCard, null, panel + ".Unsaved", MixAlpha(c.ButtonPrimary, 0.40f));
 
             AddPill(container, banner, Msg("UnsavedBadge", player), b.Min(10f, 22f), b.Max(70f, 8f), c.ButtonPrimary, "1 1 1 1", 8);
-            string title = string.IsNullOrEmpty(unsaved.Draft?.Title) ? Msg("NoTitle", player) : Ellipsize(unsaved.Draft.Title, 44);
+            string title = Ellipsize(TitleOf(unsaved.Draft, player), 44);
             container.Add(new CuiLabel
             {
                 Text = { Text = Msg("UnsavedPost", player, title, FormatSpan(NowTicks - unsaved.SavedAt, player)), FontSize = 10, Align = TextAnchor.MiddleLeft, Color = c.TextTitle, Font = FontBold },
@@ -4790,7 +4943,7 @@ namespace Oxide.Plugins
             float statsLeft = actionsLeft - 14f - 3f * statWidth;
             float textRight = statsLeft - 10f;
 
-            string title = Ellipsize((string.IsNullOrEmpty(ann.Title) ? Msg("NoTitle", player) : ann.Title).ToUpper(), (int)((textRight - textLeft) / 6.9f));
+            string title = Ellipsize(TitleOf(ann, player).ToUpper(), (int)((textRight - textLeft) / 6.9f));
             container.Add(new CuiLabel
             {
                 Text = { Text = title, FontSize = compact ? 12 : 13, Align = TextAnchor.LowerLeft, Color = ann.Draft ? c.TextNormal : c.TextTitle, Font = FontBold },
@@ -4799,14 +4952,14 @@ namespace Oxide.Plugins
 
             float lineTop = mid + (compact ? 2f : 4f), pillBottom = Math.Min(height - 2f, lineTop + 14f);
             float x = textLeft;
-            x = AddRowPill(container, name, r, TypeLabel(ann.Type), typeColor, "1 1 1 1", x, lineTop, pillBottom);
+            x = AddRowPill(container, name, r, TypeLabel(ann.Type, player), typeColor, "1 1 1 1", x, lineTop, pillBottom);
             if (ann.Pinned) x = AddRowPill(container, name, r, Msg("PinnedBadge", player), PinGold, PinGoldText, x, lineTop, pillBottom);
             if (ann.Draft) x = AddRowPill(container, name, r, Msg("DraftBadge", player), Blend("1 1 1 0.16", rowColor), c.TextTitle, x, lineTop, pillBottom);
             if (HasPoll(ann)) x = AddRowPill(container, name, r, Msg("PollLabel", player), Blend(MixAlpha(c.ButtonPrimary, 0.22f), rowColor), c.ButtonPrimary, x, lineTop, pillBottom);
             if (!string.IsNullOrEmpty(ann.Group)) x = AddRowPill(container, name, r, Msg("GroupOnly", player, ann.Group.ToUpper()), Blend("1 1 1 0.12", rowColor), c.TextTitle, x, lineTop, pillBottom);
 
             long now = NowTicks;
-            string meta = $"{ann.Date}  •  {Ellipsize(string.IsNullOrEmpty(ann.Author) ? Msg("Unknown", player) : ann.Author, 18)}";
+            string meta = $"{ann.Date}  •  {Ellipsize(AuthorNameOf(ann, player), 18)}";
             if (!string.IsNullOrEmpty(ann.EditedDate)) meta += $"  •  {Msg("EditedTag", player)}";
             if (!ann.Draft && ann.ExpiresAt > now) meta += $"  •  <color={RgbaToHex(HintWarn)}>{Msg("AdminDeletesIn", player, FormatSpan(ann.ExpiresAt - now, player).ToUpper())}</color>";
             if (!ann.Draft && IsPollOpen(ann) && ann.PollEndsAt > 0) meta += $"  •  <color={RgbaToHex(HintWarn)}>{Msg("AdminPollClosesIn", player, FormatSpan(ann.PollEndsAt - now, player).ToUpper())}</color>";
@@ -4897,9 +5050,10 @@ namespace Oxide.Plugins
                 AddGhostButton(container, panel, Msg("ClearSelection", player), $"news.admin.clearsel {page}", g.Min(x + 236f, bottom - 2f), g.Max(x + 296f, top + 2f), c.TextNormal, 9);
             }
 
+            string posts = list.Count == 1 ? Msg("PostsCountOne", player) : Msg("PostsCount", player, list.Count);
             container.Add(new CuiLabel
             {
-                Text = { Text = $"{Msg("PostsCount", player, list.Count)}  /  {Msg("Page", player, page + 1, totalPages)}", FontSize = 9, Align = TextAnchor.MiddleCenter, Color = c.TextMuted, Font = FontBold },
+                Text = { Text = $"{posts}  /  {Msg("Page", player, page + 1, totalPages)}", FontSize = 9, Align = TextAnchor.MiddleCenter, Color = c.TextMuted, Font = FontBold },
                 RectTransform = { AnchorMin = g.Min(right - 196f, bottom), AnchorMax = g.Max(right - 36f, top) }
             }, panel);
             if (page > 0)
@@ -4973,7 +5127,8 @@ namespace Oxide.Plugins
             {
                 int length = (ann.Text ?? string.Empty).Length;
                 bool longPost = length > BodyLongChars;
-                AddEditorHint(container, ".BodyCount", Msg(longPost ? "BodyCounterLong" : "BodyCounter", player, length), longPost ? HintWarn : c.TextMuted, TextAnchor.LowerRight, "0.3 0.62", "0.62 0.66");
+                string counter = session.LinksRemoved ? Msg("BodyLinksRemoved", player) : Msg(longPost ? "BodyCounterLong" : "BodyCounter", player, length);
+                AddEditorHint(container, ".BodyCount", counter, longPost || session.LinksRemoved ? HintWarn : c.TextMuted, TextAnchor.LowerRight, "0.3 0.62", "0.62 0.66");
             }
 
             if (only == null || only == "cdtime")
@@ -5082,7 +5237,7 @@ namespace Oxide.Plugins
                 AddPill(container, editorPanel, Msg("DraftBadge", player), Anchor(0.035f + headingWidth, 0.935f), Anchor(0.035f + headingWidth + 0.055f, 0.975f), "1 1 1 0.14", c.TextTitle, 9);
             }
             container.Add(new CuiLabel { Text = { Text = Msg("AutosaveHint", player), FontSize = 9, Align = TextAnchor.MiddleRight, Color = c.TextMuted, Font = FontBold }, RectTransform = { AnchorMin = "0.6 0.932", AnchorMax = "0.925 0.978" } }, editorPanel);
-            AddGhostButton(container, editorPanel, "✕", "news.editor.cancel", "0.94 0.932", "0.965 0.978", c.TextNormal, 12);
+            AddGhostButton(container, editorPanel, "✕", "news.editor.close", "0.94 0.932", "0.965 0.978", c.TextNormal, 12);
             AddHairline(container, editorPanel, 0.91f, 0.035f, 0.965f);
 
             const float L = 0.035f, LR = 0.62f;
@@ -5117,8 +5272,9 @@ namespace Oxide.Plugins
                 bool selected = i == (int)ann.Type;
                 float left = R + i * (chipWidth + chipGap);
                 string typeColor = GetTypeColor((AnnouncementType)i);
+                string typeLabel = TypeLabel((AnnouncementType)i, player);
                 string chip = AddBox(container, editorPanel, Anchor(left, 0.8f), Anchor(left + chipWidth, 0.855f), selected ? typeColor : Ghost, "news.editor.settype " + TypeNames[i]);
-                AddLabelIn(container, chip, TypeLabels[i], 9, selected ? "1 1 1 1" : typeColor);
+                AddLabelIn(container, chip, typeLabel, typeLabel.Length > 10 ? 7 : 9, selected ? "1 1 1 1" : typeColor);
             }
 
             AddEditorLabel(container, editorPanel, Msg("Options", player), 0.755f, 0.795f, c, R, RR);
@@ -5306,11 +5462,9 @@ namespace Oxide.Plugins
             SendUi(player, container);
         }
 
-        private void ShowDeleteConfirm(BasePlayer player, string id, int returnPage)
+        private void ShowDeleteConfirm(BasePlayer player, Announcement ann, int returnPage)
         {
-            var ann = FindById(id);
-            if (ann == null) return;
-            ShowConfirmDialog(player, Msg("DeleteAnnouncement", player), Msg("DeleteConfirmBody", player, Ellipsize(ann.Title, 32)), $"news.admin.del {ann.Id} {returnPage}");
+            ShowConfirmDialog(player, Msg("DeleteAnnouncement", player), Msg("DeleteConfirmBody", player, Ellipsize(TitleOf(ann, player), 32)), $"news.admin.del {ann.Id} {returnPage}");
         }
 
         private void ShowBulkDeleteConfirm(BasePlayer player, int returnPage)
@@ -5394,7 +5548,7 @@ namespace Oxide.Plugins
             AddHairline(container, mainPanel, headerBottom, 0.05f, 0.95f);
             container.Add(new CuiLabel { Text = { Text = Msg("SelectTheme", player), FontSize = 16, Align = TextAnchor.MiddleLeft, Color = c.TextTitle, Font = FontBold }, RectTransform = { AnchorMin = Anchor(0.05f, headerBottom), AnchorMax = "0.7 1" } }, mainPanel);
 
-            AddGhostButton(container, mainPanel, Msg("Back", player), "news.admin.page 0", Anchor(0.80f, 1f - headerH * 0.78f / panelH), Anchor(0.95f, 1f - headerH * 0.22f / panelH), c.TextNormal, 10);
+            AddGhostButton(container, mainPanel, Msg("Back", player), $"news.admin.page {GetAdminView(player.userID).Page}", Anchor(0.80f, 1f - headerH * 0.78f / panelH), Anchor(0.95f, 1f - headerH * 0.22f / panelH), c.TextNormal, 10);
 
             const float gridLeft = 0.05f, gridRight = 0.95f, gap = 0.02f;
             float cardWidth = (gridRight - gridLeft - gap) / 2f;
@@ -5504,7 +5658,7 @@ namespace Oxide.Plugins
 
         private bool GiveRewards(BasePlayer player, RewardBundle bundle, string langKey)
         {
-            if (player == null) return false;
+            if (player == null || player.IsDead()) return false;
             string reason;
             if (!CanGrantRewardBundle(bundle, out reason))
             {
@@ -5610,7 +5764,7 @@ namespace Oxide.Plugins
             var parse = new List<string> { "roles", "users" };
             if (mention.Contains("@everyone") || mention.Contains("@here")) parse.Add("everyone");
 
-            string discordBody = ann.Text ?? string.Empty;
+            string discordBody = PlainText(ann.Text);
             if (discordBody.Length > DiscordEmbedDescriptionLimit)
             {
                 string truncatedSuffix = "\n\n" + Msg("DiscordTruncated");
@@ -5620,7 +5774,7 @@ namespace Oxide.Plugins
 
             string timestamp = ann.Timestamp > 0 ? new DateTime(ann.Timestamp, DateTimeKind.Utc).ToString("o", CultureInfo.InvariantCulture) : null;
             var fields = HasPoll(ann)
-                ? new[] { new { name = Msg("PollDiscordField"), value = LimitText("• " + string.Join("\n• ", ann.PollOptions), 1024), inline = false } }
+                ? new[] { new { name = Msg("PollDiscordField"), value = LimitText("• " + PlainText(string.Join("\n• ", ann.PollOptions)), 1024), inline = false } }
                 : null;
 
             var payload = new
@@ -5633,11 +5787,11 @@ namespace Oxide.Plugins
                 {
                     new
                     {
-                        author = new { name = LimitText($"{TypeLabel(ann.Type)}  •  {config.General.ServerName}", 256) },
-                        title = LimitText(ann.Title, 256),
+                        author = new { name = LimitText($"{TypeLabel(ann.Type)}  •  {PlainText(config.General.ServerName)}", 256) },
+                        title = LimitText(TitleOf(ann), 256),
                         description = discordBody,
                         color = embedColor,
-                        footer = new { text = Msg("DiscordPostedBy", null, ann.Author) },
+                        footer = new { text = Msg("DiscordPostedBy", null, AuthorNameOf(ann)) },
                         timestamp = timestamp,
                         fields = fields,
                         image = string.IsNullOrEmpty(ann.ImageUrl) ? null : new { url = ann.ImageUrl }
@@ -5659,7 +5813,7 @@ namespace Oxide.Plugins
             for (int i = 0; i < ann.PollOptions.Count; i++)
             {
                 int pct = total > 0 ? Mathf.RoundToInt(100f * counts[i] / total) : 0;
-                string line = $"{ann.PollOptions[i]}  -  {pct}% ({counts[i]})";
+                string line = $"{PlainText(ann.PollOptions[i])}  -  {pct}% ({counts[i]})";
                 lines.Append('\n').Append(counts[i] == best ? "**" + line + "**" : line);
             }
 
@@ -5672,9 +5826,9 @@ namespace Oxide.Plugins
                 {
                     new
                     {
-                        author = new { name = LimitText($"{Msg("PollDiscordResults").ToUpper()}  •  {config.General.ServerName}", 256) },
-                        title = LimitText(ann.Title, 256),
-                        description = LimitText(PollResultText(ann, counts, null) + "\n" + lines, DiscordEmbedDescriptionLimit),
+                        author = new { name = LimitText($"{Msg("PollDiscordResults").ToUpper()}  •  {PlainText(config.General.ServerName)}", 256) },
+                        title = LimitText(TitleOf(ann), 256),
+                        description = LimitText(PlainText(PollResultText(ann, counts, null)) + "\n" + lines, DiscordEmbedDescriptionLimit),
                         color = 3447003,
                         timestamp = DateTime.UtcNow.ToString("o", CultureInfo.InvariantCulture)
                     }

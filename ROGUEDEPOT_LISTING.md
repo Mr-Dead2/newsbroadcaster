@@ -9,7 +9,7 @@ Everything for the product page, ready to paste. The fields are named the way a 
 | Field | Value |
 |---|---|
 | **Name** | NewsBroadcaster |
-| **Version** | 1.0.0 |
+| **Version** | 1.0.1 |
 | **Author** | DEDA |
 | **Category** | Plugin |
 | **Platform** | Oxide (uMod). See the note on Carbon below |
@@ -82,7 +82,7 @@ One file. Needs only Oxide. No web panel, no database.
 
 ### For your players
 
-- **Toast and popup.** A toast the moment something is posted; click it for the full post with picture, title, author, date and text. Long posts scroll, long titles shrink to fit.
+- **Toast and popup.** A toast the moment something is posted; click it for the full post with picture, title, author, date and text. Long posts scroll, long titles shrink to fit, and the text can have colours, bold and bigger lines.
 - **Polls.** Any post can have a 2–4 option poll. One click to vote, live result bars, and players can change their vote. Polls can close on a timer and the winner is announced in chat.
 - **Event countdowns.** A live "WIPE IN 2 DAYS 04:12:33" timer inside the post.
 - **Archive.** `/news` opens every post with thumbnails, type filters, a Polls filter and a search box.
@@ -94,7 +94,7 @@ One file. Needs only Oxide. No web panel, no database.
 
 - **News Management.** A dashboard with stat cards (published, drafts, reads, likes, poll votes), tabs, search and sorting. Every post shows its reads, likes and votes.
 - **Editor with preview.** Title, picture, text, type, poll, countdown. See the exact popup before you publish.
-- **Autosave.** A disconnect, a restart or a plugin reload never loses a half-written post.
+- **Autosave.** Closing the editor, a disconnect, a restart or a plugin reload never loses a half-written post.
 - **Drafts and copy.** Save a post for later; copy last week's wipe post in one click.
 - **Posts for one group.** VIP news or staff notes: only that Oxide group (and admins) can see them.
 - **Auto-delete.** Event posts remove themselves 1–30 days after publishing.
@@ -203,6 +203,10 @@ Message me here or on Discord: **YOUR DISCORD NAME**. Tell me your Rust and Oxid
 
 ## Changelog entry
 
+**1.0.1** — Fixes and small improvements. Replace the plugin file; config, data and language files stay as they are.
+
+The ✕ in the editor keeps your post as unsaved instead of throwing it away, and an unsaved post becomes a draft when you start another one. New-post toasts show above an open menu instead of behind it. A timed poll can be opened again, and players who have a poll open see it close. Posts with colours, bold or bigger text look clean in titles, lists, toasts and on Discord. `news.show` takes an empty `""` for no picture and quotes inside the text. Votes per option in the hook payload, translatable type names, and more: the full list is in `CHANGELOG.md`.
+
 **1.0.0** — First release.
 
 Popups and toasts, polls with timers, event countdowns, archive with filters, search and unread tracking, likes, read and like rewards, drafts, copy post, posts for one group, auto-delete, News Management dashboard, editor with preview and autosave, six themes, Discord webhook, console commands, hooks and API methods for other plugins.
@@ -213,7 +217,7 @@ Popups and toasts, polls with timers, event countdowns, archive with filters, se
 
 Put this in the message to the reviewers if the form has a field for it. It answers what a reviewer usually has to work out from the code.
 
-- **What it is:** one C# file, one class (`Oxide.Plugins.NewsBroadcaster : RustPlugin`), about 5,700 lines. No LINQ; temporary lists come from `Facepunch.Pool`. No `System.IO`, `System.Net`, reflection or threads.
+- **What it is:** one C# file, one class (`Oxide.Plugins.NewsBroadcaster : RustPlugin`), about 5,850 lines. No LINQ; temporary lists come from `Facepunch.Pool`. No `System.IO`, `System.Net`, reflection or threads.
 - **Network:** the only outgoing request is the Discord webhook, to the URL the server owner puts in the config, through Oxide's `webrequest`. Nothing else is contacted. No licence check, no telemetry, no code is downloaded.
 - **Files:** it writes its own config, lang and four data files (`oxide/data/NewsBroadcaster/News.json`, `Activity.json`, `Players.json`, `Autosaves.json`) through Oxide. At startup it stores eight small PNGs (rounded corners, drawn in code) in the server's `FileStorage`.
 - **Server load:** no per-tick or per-frame hooks and no repeating timer. One one-shot timer waits for the next auto-delete or poll closing; when nothing is scheduled, none runs. Likes, reads, votes, paid rewards and editor autosaves are written together with a 15-second delay, and on server save and unload. UI is sent only when a player clicks: an archive page is about 160 elements (about 100 with `RoundedCorners` off), and page, filter and search clicks redraw at most once every 0.4 seconds per player.
@@ -221,14 +225,14 @@ Put this in the message to the reviewers if the form has a field for it. It answ
 - **Hooks used:** `Init`, `OnServerInitialized`, `OnPluginLoaded`, `OnServerSave`, `OnPlayerSleepEnded`, `OnPlayerDisconnected`, `Unload`.
 - **Permissions:** `newsbroadcaster.view` and `newsbroadcaster.admin`. Every admin command checks the permission on the server, and every player-facing command checks whether that player may see the post.
 - **Optional plugins** (`ImageLibrary`, `Notify`, `ServerRewards`, `Economics`) are null-checked and `IsLoaded`-checked before each call.
-- **Tested:** compiled as C# 6 and C# 7 against the .NET Framework 4.8 API with stand-ins for the Oxide and Rust types, and run through 483 automated checks (commands, permissions, config and data loading, UI tree and element counts, cleanup on disconnect and unload), including every console command called with junk arguments by the console, a player without permission, a player and an admin, and every screen under two dozen bad config values.
+- **Tested:** compiled as C# 6 and C# 7 against the .NET Framework 4.8 API with stand-ins for the Oxide and Rust types, and run through 544 automated checks (commands, permissions, config and data loading, UI tree and element counts, cleanup on disconnect and unload), including every console command called with junk arguments by the console, a player without permission, a player and an admin, and every screen under two dozen bad config values.
 
 ---
 
 ## Before you press submit
 
 1. **Load it on your own server once** (`oxide.reload NewsBroadcaster`). The automated checks use stand-ins for the game, and RogueDepot compiles uploads against the real Rust and Oxide files. A real load is the only proof that it compiles there.
-2. Click through it in game: post with `news.show`, open `/news`, vote in a poll, open `/news admin`, write a post, close the game mid-post and check the UNSAVED bar when you are back.
+2. Click through it in game: post with `news.show`, open `/news`, vote in a poll, open `/news admin`, write a post, close the game mid-post and check the UNSAVED bar when you are back. Or let `nbtest.run` do part of it: see `tools/ingame-test/README.md`.
 3. Read the creator agreement on the site before you list. It says you must be able to explain how the plugin works and support it for buyers. `PLUGIN_DOCS.md` and `new-joiner-architecture.tour` are the places to look things up.
 4. Replace **YOUR DISCORD NAME** in the Support section.
 5. Decide on Carbon (see Basics) and on the price.

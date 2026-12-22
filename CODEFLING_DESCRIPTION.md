@@ -1,4 +1,4 @@
-# NewsBroadcaster 1.0.0
+# NewsBroadcaster 1.0.1
 
 **A clean, modern in-game news system for Rust — popups, polls, event countdowns, drafts, VIP-only posts, archive with filters, search and unread tracking, likes & rewards, Discord and themes, all managed from an in-game admin UI.**
 
@@ -11,8 +11,9 @@ NewsBroadcaster pushes clean, modern announcements straight to your players: tit
 - **Premium, modern UI** — rounded anti-aliased corners on panels, cards and pictures, soft shadows, a blurred background and article-style popups, all in your theme colours.
 - **Smooth animations** — screens reveal top-to-bottom, archive rows cascade in, toasts fade in and out, likes pop, poll bars fade in, and auto-closing popups show a live countdown. All client-side: no lag, no extra network traffic.
 - **In-game admin panel** — a dashboard with stat cards, tabs, search and sorting; create, edit, preview, pin, resend and delete announcements without leaving the game.
-- **Editor autosave** — a disconnect or restart never loses a half-written post.
+- **Editor autosave** — closing the editor, a disconnect or a restart never loses a half-written post.
 - **Live preview** — see the exact popup your players will get before you hit publish.
+- **Formatted text** — colours, bold, italic and bigger lines in the text of a post; lists, toasts and Discord show it clean.
 - **Polls** — attach a 2–4 option poll to any post. One-click voting, live result bars, change-your-vote. Close voting yourself or set a timer (1 hour – 7 days); the result is announced in chat and on Discord.
 - **Event countdowns** — a live "WIPE IN 2 DAYS 04:12:33" timer right in the post, counted by the player's game.
 - **Drafts & copy** — save posts as drafts and publish them later; copy last week's wipe post in one click.
@@ -80,7 +81,7 @@ news.show "Server Update" "https://example.com/img.png" "The server has been upd
 news.show "Alert!" "-" "PvP zone closing in 10 minutes." Alert
 ```
 
-Use `"-"` for no image. Types: `Info`, `Warning`, `Alert`, `Event`, `Update`. Use `\n` for a new line.
+Use `"-"` or `""` for no image. Types: `Info`, `Warning`, `Alert`, `Event`, `Update`. Use `\n` for a new line.
 
 ---
 
@@ -119,7 +120,7 @@ Two independent bundles — one for **reading** a post (popup open for `ReadDela
 | `Polls.AnnounceResults` | `true` | Announce the result when a poll closes |
 | `Discord.PostGroupOnlyPosts` | `false` | Also send group-only posts to Discord |
 
-Updating from an older version keeps your config, themes and announcements — new options are added automatically.
+Updating from 1.0.0 keeps your config, themes and announcements — new options are added automatically.
 
 ---
 
@@ -142,7 +143,7 @@ A reward that includes RP or currency isn't paid while its plugin is missing, in
 `OnNewsBroadcast(Dictionary<string, object> ann)`, `OnNewsEdited(...)`, `OnNewsDeleted(...)`, `OnNewsRead(BasePlayer, ...)`, `OnNewsLiked(BasePlayer, ..., bool added)`, `OnNewsPollVote(BasePlayer, ..., int option)`, `OnNewsPollClosed(...)`.
 Methods: `API_PostNews(title, text, type, imageUrl, author)`, `API_CreateNews(options)`, `API_DeleteNews(id)`, `API_GetNews(id)`, `API_GetNewsList()`, `API_GetUnreadCount(player)`, `API_ShowNews(player, id)`. Details in `PLUGIN_DOCS.md`.
 
-Payload: `id`, `title`, `author`, `type`, `timestamp`, `date`, `text`, `imageUrl`, `likes`, `pinned`, `pollOptions`, `pollVotes`, `group`, `expiresAt`, `pollEndsAt`, `countdownTo`.
+Payload: `id`, `title`, `author`, `type`, `timestamp`, `date`, `text`, `imageUrl`, `likes`, `pinned`, `pollOptions`, `pollVotes`, `pollResults`, `draft`, `group`, `expiresAt`, `pollEndsAt`, `countdownTo`.
 
 ---
 
@@ -157,6 +158,17 @@ Every UI string can be translated or reworded in `oxide/lang/<lang>/NewsBroadcas
 Open an issue, leave a review, or DM me on Discord — happy to fix bugs and consider feature requests.
 
 ---
+
+## Release notes — 1.0.1
+
+Fixes and small improvements. Replace the plugin file; your config, data and language files stay as they are. See `CHANGELOG.md` for the full list. Highlights:
+
+- The ✕ in the editor keeps your post as unsaved, and an unsaved post becomes a draft when you start another one
+- New-post toasts show above an open menu instead of behind it
+- A timed poll can be opened again, and players who have a poll open see it close
+- Posts with colours, bold or bigger text look clean in titles, lists, toasts and on Discord
+- `news.show` takes an empty `""` for no picture and quotes inside the text
+- Votes per option in the hook payload, translatable type names
 
 ## Release notes — 1.0.0
 

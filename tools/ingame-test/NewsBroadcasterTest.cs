@@ -20,7 +20,7 @@ namespace Oxide.Plugins
 
         private const string Author = "NBTEST";
         private const string DataFile = "NewsBroadcasterTest";
-        private static readonly string[] HookKeys = { "id", "title", "author", "type", "timestamp", "date", "text", "imageUrl", "likes", "pinned", "pollOptions", "pollVotes", "group", "expiresAt", "pollEndsAt", "countdownTo" };
+        private static readonly string[] HookKeys = { "id", "title", "author", "type", "timestamp", "date", "text", "imageUrl", "likes", "pinned", "pollOptions", "pollVotes", "pollResults", "draft", "group", "expiresAt", "pollEndsAt", "countdownTo" };
 
         private TestConfig config;
         private TestData data;
@@ -260,8 +260,9 @@ namespace Oxide.Plugins
                 new Dictionary<string, object> { ["title"] = "Path C:\\Rust\\", ["author"] = "Admin\\", ["type"] = "Alert", ["text"] = "Expected: the pop-up, the toast and the poll draw. Title, author and options all end with a backslash \\", ["pollOptions"] = new[] { "Yes\\", "No \"maybe\"" } },
                 new Dictionary<string, object> { ["title"] = "He said \"hello\" and left", ["type"] = "Info", ["text"] = "Expected: straight double quotes show as curly ones. Quotes: \"double\", 'single', “curly”. A backslash and n written out: C:\\new folder\\notes" },
                 new Dictionary<string, object> { ["title"] = "Braces {0} {1} and percent %d %TIME_LEFT%", ["type"] = "Warning", ["text"] = "Expected: everything shows exactly as typed, here and in the title: {0} {name} {{x}} 100%" },
-                new Dictionary<string, object> { ["title"] = "<color=red>Rich</color> <b>text</b> </color>", ["type"] = "Event", ["text"] = "Expected: tags show as plain text. The title is in capitals (the game only knows lower-case tags) and this text has a stray closing tag, so the game shows it as typed: <size=40>big?</size> <color=#ff0000>red?</color> <i>italic</i> </b>" },
-                new Dictionary<string, object> { ["title"] = "Rich text that works", ["type"] = "Event", ["text"] = "Expected: real formatting. <color=#ff5555>Red</color>, <color=#55ff88>green</color>, <b>bold</b>, <i>italic</i> and <size=22>bigger</size> text, with every tag closed." },
+                new Dictionary<string, object> { ["title"] = "<color=red>Rich</color> <b>text</b> </color>", ["type"] = "Event", ["text"] = "Expected: the title shows without its tags (RICH TEXT), and this text shows every tag as typed. It has a stray closing tag, and then the game reads none of them: <size=40>big?</size> <color=#ff0000>red?</color> <i>italic</i> </b>" },
+                new Dictionary<string, object> { ["title"] = "Rich text that works", ["type"] = "Event", ["text"] = "Expected: real formatting. <color=#ff5555>Red</color>, <color=#55ff88>green</color>, <b>bold</b>, <i>italic</i> and <size=22>bigger</size> text, with every tag closed. The archive row and Discord show the same text without tags." },
+                new Dictionary<string, object> { ["title"] = "Big headings, scroll to the end", ["type"] = "Update", ["text"] = Headings(14) },
                 new Dictionary<string, object> { ["title"] = "Ünïcödé ✓ ❤ 中文 — ±½", ["type"] = "Update", ["text"] = "Emoji and other scripts: 😀 🔥 Привет مرحبا שלום" },
                 new Dictionary<string, object> { ["title"] = new string('W', 120), ["type"] = "Info", ["text"] = "A 120-character title made of wide letters." },
                 new Dictionary<string, object> { ["title"] = "Empty text and a broken picture link", ["type"] = "Info", ["text"] = "", ["imageUrl"] = "https://example.invalid/missing.png" },
@@ -473,6 +474,7 @@ namespace Oxide.Plugins
             bool draftListed = false;
             foreach (var item in List()) if (Value(item, "id") == draft) draftListed = true;
             check(draft != null && !draftListed && !hooksSeen.Contains("OnNewsBroadcast:" + draft), "a draft is stored, not listed for players, not broadcast");
+            check(Value(Get(draft), "draft") == "True" && Value(post, "draft") == "False", "the payload says which post is a draft");
             if (player != null) check(!Show(player, draft), "a draft can't be opened by API_ShowNews");
 
             string poll = Create(new Dictionary<string, object> { ["title"] = "nbtest poll", ["pollOptions"] = new[] { "A", "B", " ", "C" }, ["pollHours"] = 2 });
@@ -480,6 +482,8 @@ namespace Oxide.Plugins
             var pollPost = Get(poll);
             var options = pollPost != null ? pollPost["pollOptions"] as string[] : null;
             check(options != null && options.Length == 3, "poll options are cleaned (empty ones dropped)");
+            var results = pollPost != null && pollPost.ContainsKey("pollResults") ? pollPost["pollResults"] as int[] : null;
+            check(results != null && results.Length == 3, "pollResults has one number per option");
             long ends = pollPost != null ? Convert.ToInt64(pollPost["pollEndsAt"]) : 0;
             check(Math.Abs(ends - (now + 2 * TimeSpan.TicksPerHour)) < TimeSpan.TicksPerMinute, "pollHours 2 sets pollEndsAt two hours ahead");
 
@@ -518,6 +522,7 @@ namespace Oxide.Plugins
             object again = NewsBroadcaster.Call("API_DeleteNews", id);
             check(again is bool && !(bool)again, "deleting it a second time returns false");
             check(hooksSeen.Contains("OnNewsDeleted:" + id), "OnNewsDeleted fired");
+            check(!hooksSeen.Contains("OnNewsDeleted:" + draft), "...but not for the draft, which was never published");
             if (player != null) check(Unread(player) == unreadBefore, "your unread count is back where it was");
             SaveData();
             hooksSeen = null;
@@ -527,6 +532,13 @@ namespace Oxide.Plugins
             if (player == null) report.Append(" Run it from the F1 console in game as well: some checks need a player.");
             Reply(arg, report.ToString());
             if (fail > 0) PrintWarning($"nbtest.run: {fail} check(s) failed, see the output above.");
+        }
+
+        private static string Headings(int count)
+        {
+            var sb = new StringBuilder("Expected: you can scroll down to THE END. ");
+            for (int i = 1; i <= count; i++) sb.Append($"/n<size=26>Heading {i}</size>/nNormal text under heading {i}.");
+            return sb.Append("/nTHE END").ToString();
         }
 
         private static string LongText(int chars)

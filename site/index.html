@@ -287,7 +287,7 @@ footer b { font-family: var(--f-display); color: var(--ink); text-transform: upp
 <body>
 <header class="top">
   <div class="wrap">
-    <a class="brand" href="#top"><img src="favicon.svg" width="30" height="30" alt=""><b>NewsBroadcaster</b><span class="ver">1.0.0</span></a>
+    <a class="brand" href="#top"><img src="favicon.svg" width="30" height="30" alt=""><b>NewsBroadcaster</b><span class="ver">1.0.1</span></a>
     <nav class="nav" aria-label="Sections">
       <a href="#features">Features</a>
       <a href="#screens">Screens</a>
@@ -312,7 +312,7 @@ footer b { font-family: var(--f-display); color: var(--ink); text-transform: upp
           <a class="btn btn-primary" href="#screens">See every screen</a>
           <a class="btn btn-ghost" href="#install">Install in 3 steps</a>
         </div>
-        <p class="meta"><span>Version 1.0.0</span><span>by DEDA</span><span>Needs Oxide (uMod)</span></p>
+        <p class="meta"><span>Version 1.0.1</span><span>by DEDA</span><span>Needs Oxide (uMod)</span></p>
       </div>
 
       <div class="stage">
@@ -342,7 +342,7 @@ footer b { font-family: var(--f-display); color: var(--ink); text-transform: upp
       <div class="fact"><h3>What it needs</h3><p>Oxide (uMod). RP rewards need ServerRewards and currency rewards need Economics.</p></div>
       <div class="fact"><h3>Light on the server</h3><p>Small screens, batched saves, a cooldown on page and search clicks, and no timer running while nothing is scheduled.</p></div>
       <div class="fact"><h3>Current Rust</h3><p>Built for the November 2026 Rust update and its new file storage.</p></div>
-      <div class="fact"><h3>Tested on every build</h3><p>483 automated checks, and it compiles as C# 6 and C# 7.</p></div>
+      <div class="fact"><h3>Tested on every build</h3><p>544 automated checks, and it compiles as C# 6 and C# 7.</p></div>
     </div>
   </div>
 
@@ -358,7 +358,7 @@ footer b { font-family: var(--f-display); color: var(--ink); text-transform: upp
         <div>
           <h3>For players <small>what everyone on the server sees</small></h3>
           <ul class="flist">
-            <li><b>Toasts and popups</b><span>New posts arrive as a toast in the corner or straight as a popup, with a title, picture, text and a coloured type badge.</span></li>
+            <li><b>Toasts and popups</b><span>New posts arrive as a toast in the corner or straight as a popup, with a title, picture, text and a coloured type badge. The text can have colours, bold and bigger lines.</span></li>
             <li><b>The archive</b><span><code>/news</code> lists every post with thumbnails, NEW badges, an unread counter and Mark all read. Players who were offline get one chat reminder.</span></li>
             <li><b>Filters and search</b><span>Chips for Info, Warning, Alert, Event, Update and Polls, plus a search box that looks through titles and text.</span></li>
             <li><b>Polls</b><span>Two to four options, one-click voting and live result bars. Players can change their vote until the poll closes.</span></li>
@@ -370,7 +370,7 @@ footer b { font-family: var(--f-display); color: var(--ink); text-transform: upp
         <div>
           <h3>For admins <small>everything happens in game</small></h3>
           <ul class="flist">
-            <li><b>In-game editor</b><span>Content on the left, settings on the right, a live preview, character counters and a check that warns about image links that won't show.</span></li>
+            <li><b>In-game editor</b><span>Content on the left, settings on the right, a live preview, character counters and a check that warns about image links that won't show. Closing it, a disconnect or a restart keeps what you typed.</span></li>
             <li><b>Drafts and copies</b><span>Save a post as a draft and publish it later, or copy last week's wipe post and change the date.</span></li>
             <li><b>Posts for one group</b><span>Limit a post to an Oxide group such as VIP or staff. Nobody else sees it, anywhere.</span></li>
             <li><b>Auto-delete</b><span>Event posts remove themselves 1, 3, 7, 14 or 30 days after publishing.</span></li>
@@ -494,7 +494,7 @@ footer b { font-family: var(--f-display); color: var(--ink); text-transform: upp
       <div class="head">
         <p class="eyebrow">Install</p>
         <h2>Up and running in three steps</h2>
-        <p>Works on any Oxide server on the current Rust version. Coming from an earlier build? Remove its config and data file first; 1.0.0 starts fresh.</p>
+        <p>Works on any Oxide server on the current Rust version. Coming from 1.0.0? Replace the file and keep everything else. Coming from a build before 1.0.0? Remove its config and data file first.</p>
       </div>
       <ol class="steps">
         <li>
@@ -690,7 +690,7 @@ oxide.usergroup add &lt;player&gt; vip</pre><button class="copy" type="button">C
             </tbody>
           </table></div>
           <p class="note">Payload keys</p>
-          <div class="keys"><code>id</code><code>title</code><code>author</code><code>type</code><code>timestamp</code><code>date</code><code>text</code><code>imageUrl</code><code>likes</code><code>pinned</code><code>pollOptions</code><code>pollVotes</code><code>group</code><code>expiresAt</code><code>pollEndsAt</code><code>countdownTo</code></div>
+          <div class="keys"><code>id</code><code>title</code><code>author</code><code>type</code><code>timestamp</code><code>date</code><code>text</code><code>imageUrl</code><code>likes</code><code>pinned</code><code>pollOptions</code><code>pollVotes</code><code>pollResults</code><code>draft</code><code>group</code><code>expiresAt</code><code>pollEndsAt</code><code>countdownTo</code></div>
         </div>
         <div class="code"><pre><span class="k">void</span> OnNewsBroadcast(Dictionary&lt;<span class="k">string</span>, <span class="k">object</span>&gt; ann)
 {
@@ -699,9 +699,10 @@ oxide.usergroup add &lt;player&gt; vip</pre><button class="copy" type="button">C
 
 <span class="k">void</span> OnNewsPollClosed(Dictionary&lt;<span class="k">string</span>, <span class="k">object</span>&gt; ann)
 {
-    <span class="c">// options and total votes travel with every payload</span>
+    <span class="c">// options and votes per option travel with every payload</span>
     <span class="k">var</span> options = (<span class="k">string</span>[])ann[<span class="s">"pollOptions"</span>];
-    Puts($<span class="s">"Poll '{ann["title"]}' closed with {ann["pollVotes"]} votes"</span>);
+    <span class="k">var</span> votes = (<span class="k">int</span>[])ann[<span class="s">"pollResults"</span>];
+    Puts($<span class="s">"Poll '{ann["title"]}': {options[0]} got {votes[0]} votes"</span>);
 }</pre><button class="copy" type="button">Copy</button></div>
       </div>
 
@@ -729,11 +730,11 @@ oxide.usergroup add &lt;player&gt; vip</pre><button class="copy" type="button">C
       <div class="faq">
         <div><h3>Which other plugins do I need?</h3><p>Only Oxide to run it. Add ServerRewards for RP rewards, Economics for currency rewards and Notify for Notify-style notifications. ImageLibrary is optional but recommended: it stores pictures once, and the thumbnails in the lists need it.</p></div>
         <div><h3>Do I need another plugin for the rounded corners?</h3><p>No. NewsBroadcaster draws the corner images itself when the server starts. ImageLibrary is optional and only stores post pictures.</p></div>
-        <div><h3>I ran an earlier build. Can I keep my files?</h3><p>The language file, yes. 1.0.0 does not convert the config and data file of the earlier builds, so remove both before installing it. From 1.0.0 on, your values are kept and new options are added with their defaults.</p></div>
+        <div><h3>I ran an earlier build. Can I keep my files?</h3><p>From 1.0.0 on, yes: your config, posts and texts are kept and new options are added with their defaults. Builds before 1.0.0 are not converted: keep the language file, remove their config and data file.</p></div>
         <div><h3>Why doesn't my picture show in game?</h3><p>Rust needs a direct link to a PNG or JPG. The editor warns about imgur pages, Discord links, which stop working after about a day, and GIFs.</p></div>
         <div><h3>How do I make a post only VIPs can see?</h3><p>Create the group with <code>oxide.group add vip</code>, add players with <code>oxide.usergroup add</code>, then pick VIP ONLY under WHO CAN SEE IT.</p></div>
         <div><h3>Can players turn the notifications off?</h3><p>Yes, with <code>/news settings</code>: the sound, the pop-ups (they get a chat line instead) and the post shown when joining.</p></div>
-        <div><h3>Does it work after the November 2026 Rust update?</h3><p>Yes. 1.0.0 uses the new file storage that update introduced, so it compiles and loads on current servers.</p></div>
+        <div><h3>Does it work after the November 2026 Rust update?</h3><p>Yes. It uses the new file storage that update introduced, so it compiles and loads on current servers.</p></div>
         <div><h3>Can I schedule a post for later?</h3><p>Save it as a draft and press PUBLISH when it's time, from News Management or with <code>news.publish</code> over RCON.</p></div>
       </div>
     </div>
@@ -743,8 +744,45 @@ oxide.usergroup add &lt;player&gt; vip</pre><button class="copy" type="button">C
     <div class="wrap">
       <div class="head">
         <p class="eyebrow">Changelog</p>
+        <h2>What's new in 1.0.1</h2>
+        <p>Fixes and small improvements. Replace the plugin file; your config, data and language files stay as they are.</p>
+      </div>
+      <div class="log">
+        <div>
+          <h3>What you typed is never lost</h3>
+          <ul>
+            <li>The ✕ in the editor keeps your post as unsaved instead of throwing it away</li>
+            <li>An unsaved post becomes a draft when you start another one</li>
+            <li>An edit of a post that was deleted meanwhile carries on as a new post</li>
+          </ul>
+        </div>
+        <div>
+          <h3>Toasts and polls</h3>
+          <ul>
+            <li>New-post toasts show above an open menu instead of behind it</li>
+            <li>A poll whose time ran out can be opened again</li>
+            <li>Players who have a poll open see it close, with the result</li>
+          </ul>
+        </div>
+        <div>
+          <h3>Formatted text</h3>
+          <ul>
+            <li>Posts with colours, bold or bigger lines look clean in titles, lists, toasts and on Discord</li>
+            <li>A long text with bigger lines scrolls to its end</li>
+          </ul>
+        </div>
+        <div>
+          <h3>Console and other plugins</h3>
+          <ul>
+            <li><code>news.show</code> takes <code>""</code> for no picture and quotes inside the text</li>
+            <li>Votes per option in the hook payload (<code>pollResults</code>)</li>
+            <li>Type names can be translated</li>
+          </ul>
+        </div>
+      </div>
+      <div class="head" style="margin-top: 48px;">
         <h2>What's in 1.0.0</h2>
-        <p>The first release of the new NewsBroadcaster. Coming from an earlier build? Remove its config and data file first; they are not converted.</p>
+        <p>The first release of the new NewsBroadcaster. Files of the builds before it are not converted.</p>
       </div>
       <div class="log">
         <div>
@@ -792,7 +830,7 @@ oxide.usergroup add &lt;player&gt; vip</pre><button class="copy" type="button">C
 
 <footer>
   <div class="wrap">
-    <span><b>NewsBroadcaster</b> 1.0.0 by DEDA</span>
+    <span><b>NewsBroadcaster</b> 1.0.1 by DEDA</span>
     <span>Oxide / uMod plugin for Rust</span>
   </div>
 </footer>

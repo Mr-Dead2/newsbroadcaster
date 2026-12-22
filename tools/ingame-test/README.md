@@ -55,17 +55,22 @@ The helper's config (`oxide/config/NewsBroadcasterTest.json`) holds the test gro
    - Open `/news`: three pages, thumbnails only with ImageLibrary, NEW badges, the group post visible to you (you are an admin).
    - Open every post. Look at the rounded corners (no light squares or seams), the pictures (inside their frame), the scrolling of the long post, the title sizes.
    - Leave the "Raid base event" pop-up open until its countdown reaches zero.
-3. **Awkward texts:** `nbtest.junk`, then open each one. Every screen must draw, F1 must stay free of UI errors, and each post looks the way its text says. Tags in titles and in texts with a stray tag show as plain text (the game only reads a text's tags when they pair up, and titles are in capitals); the "Rich text that works" post shows real colours, bold and size.
+3. **Awkward texts:** `nbtest.junk`, then open each one. Every screen must draw, F1 must stay free of UI errors, and each post looks the way its text says.
+   - No title and no archive row shows a tag such as `<color=...>`. A text with a stray tag shows its tags as typed (the game only reads them when they pair up); the "Rich text that works" post shows real colours, bold and size.
+   - "Big headings": you can scroll down to THE END.
 4. **Players' actions:** like, unlike, vote, change your vote. Only the button or the poll redraws; the scroll position stays.
 5. **Hooks:** `nbtest.hooks on`, like and vote again, watch the server console, then `nbtest.hooks off`.
 6. **Admin:** `/news admin`.
    - Try the tabs, the search, the sort, the bulk selection, pin and unpin, COPY, EDIT, PUBLISH on the draft, and the themes.
    - In the editor, type a countdown time of `2m`, tick CLOSE VOTING on a poll (the result goes to chat), PREVIEW.
+   - Edit that poll again and untick CLOSE VOTING: players can vote again, and it stays open.
 7. **Autosave:** type something in a new post, `disconnect`, reconnect, `/news admin`. The UNSAVED bar offers CONTINUE EDITING.
+   - The ✕ in the editor does the same: it closes the editor and keeps the post. CANCEL throws it away.
+   - With the UNSAVED bar showing, start another post and type a title: the unsaved one is now a draft (chat says so).
 8. **Joining and respawning:**
    - F1 `kill` and respawn: no pop-up for news you already saw.
    - Post something with `nbtest.countdown 300`, `disconnect`, reconnect: the pop-up and the unread reminder show.
-9. **Many toasts:** `nbtest.flood 10 1`. The toasts replace each other, and none stays on screen.
+9. **Many toasts:** `nbtest.flood 10 1`. The toasts replace each other, and none stays on screen. Do it once with `/news` open: the toasts show at the top, above the menu, and can be clicked.
 10. **Reload with the menu open:** open `/news`, then `oxide.reload NewsBroadcaster` in the server console. The menu closes, and `print_alluis` shows nothing left.
 11. **Without ImageLibrary:** `oxide.unload ImageLibrary`, then `oxide.reload NewsBroadcaster`.
     - The console prints a hint.

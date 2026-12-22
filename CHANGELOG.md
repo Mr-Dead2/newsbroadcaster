@@ -1,5 +1,37 @@
 # Changelog
 
+## 1.0.1
+
+Fixes and small improvements. Replace the plugin file and reload it: the config, data and language files of 1.0.0 are used as they are.
+
+#### What you typed is never lost
+- **The ✕ in the editor keeps your post.** It sits next to "CHANGES ARE SAVED AUTOMATICALLY" but threw everything away, like CANCEL. Now it closes the editor, and News Management shows the post as UNSAVED. CANCEL still discards it.
+- **Starting another post no longer overwrites an unsaved one.** The first letter typed in a new post replaced the unsaved post for good. Now the unsaved one becomes a draft, and the chat says so.
+- **SAVE CHANGES on a post that was deleted meanwhile** (by another admin, auto-delete or the storage limit) keeps your text as a new post instead of dropping it.
+- After an edit, CANCEL or the theme picker, News Management opens on the page it was on, not on page 1.
+
+#### Notifications and polls
+- **The toast shows while a menu is open.** It was drawn behind the archive, a post or the editor, where it could not be read or clicked. It now shows at the top of the screen, above the menu.
+- **A timed poll can be opened again.** Unticking CLOSE VOTING on a poll whose time had run out closed it again a second later and announced the result a second time, in chat and on Discord. Its timer now starts again.
+- A poll that closes is updated at once for players who have it open. They still saw the vote buttons, and a click did nothing.
+
+#### Formatted text (`<color>`, `<b>`, `<i>`, `<size>`)
+- Titles, archive rows, News Management, toasts and Discord show formatted posts as clean text. Titles showed their tags in capitals, a long text cut in an archive row could show half a tag, and Discord got every tag as typed.
+- A long text with bigger lines can be scrolled to its end.
+
+#### Console and other plugins
+- `news.show "Title" "" "Big server update"` posted "Big server" as an Update. An empty `""` for the picture works now, and so do quotes inside the text (`\"like this\"`) and real line breaks from RCON tools. `news.poll` takes an empty text.
+- `news.resend` on a draft says that it is a draft instead of "sent to 0 players".
+- The hook payload has two more keys: `pollResults` (votes per option, so a plugin can act on the winner in `OnNewsPollClosed`) and `draft`.
+- Pinning or deleting a draft fires no hook, as documented.
+
+#### Smaller things
+- The editor, `news.show` and `news.poll` say when `StripLinksFromBody` took a link out of the text.
+- Clicking a post that was deleted meanwhile redraws the list. The click did nothing before (archive, prev / next and every button in News Management).
+- The type names (INFO, WARNING, ALERT, EVENT, UPDATE) are in the language file.
+- A read or like reward is not paid to a dead player, who would lose the items on respawn. It is paid the next time.
+- "1 VOTE" and "1 POST" instead of "1 VOTES" and "1 POSTS"; the `111/120` counter in the popup stays on one line.
+
 ## 1.0.0
 
 1.0.0 is the first release of the new NewsBroadcaster. It does not convert files from the earlier builds (numbered up to 1.2.0): if you ran one of those, remove `oxide/config/NewsBroadcaster.json` before you install it. Their data file, `oxide/data/NewsBroadcaster_Data.json`, is not read: 1.0.0 keeps its data in the folder `oxide/data/NewsBroadcaster/`, so delete the old file or keep it for reference. The language file can stay. The lists below say what is in it and what changed since those builds.

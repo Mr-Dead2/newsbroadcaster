@@ -33,10 +33,21 @@
     }
   }
   function esc(s) { return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
+  // The game reads lower-case tags only, and only when every tag in the text is closed: otherwise the reader sees the
+  // tags as typed, so the screenshots have to show them too.
+  function tagsPairUp(s) {
+    const open = [];
+    for (const m of s.matchAll(/<(\/?)(color|b|i|size)(=[^>]+)?>/g)) {
+      if (!m[1]) open.push(m[2]);
+      else if (open.pop() !== m[2]) return false;
+    }
+    return open.length === 0;
+  }
   function richText(s) {
     if (s == null) return '';
+    if (!tagsPairUp(s)) return esc(s);
     let out = '';
-    const re = /<(\/?)(color|b|i|size)(=([^>]+))?>/gi; let m; let last = 0;
+    const re = /<(\/?)(color|b|i|size)(=([^>]+))?>/g; let m; let last = 0;
     while ((m = re.exec(s)) !== null) {
       out += esc(s.slice(last, m.index)); last = re.lastIndex;
       const closing = m[1] === '/'; const tag = m[2].toLowerCase(); const val = m[4];
